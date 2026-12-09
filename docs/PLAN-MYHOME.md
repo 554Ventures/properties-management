@@ -67,7 +67,7 @@ Settings page, and services that read `account.timezone` work unchanged.
 - **Identity cache:** keyed by `(sub, mode)`.
 - **Demo mode:** the seed creates the demo home space linked to the demo account,
   with its own pinned constants. The rental demo numbers don't change.
-- **MCP connector:** tools gain an optional `mode` argument, defaulting to
+- **MCP connector:** *(done — Sprint 3 addendum)* tools gain an optional `mode` argument, defaulting to
   `rental`, so Claude can answer "what's my home equity?" through the same
   connector.
 

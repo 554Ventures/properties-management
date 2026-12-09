@@ -6,13 +6,23 @@
 // Deliberately a separate file from ./index.ts, which routes/mcp.ts imports
 // into the API server bundle: this file is the only place allowed to have
 // start-a-server side effects, and nothing in the API imports it.
+import { ALL_MEMBER_PERMISSIONS } from '@hearth/shared';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { deniedTools } from '../ai/tools';
+import { getDemoAccountId, getDemoHomeAccountId } from '../plugins/auth';
 import { createMcpServer } from './index';
-import { getDemoAccountId } from '../plugins/auth';
 
 const accountId = await getDemoAccountId();
 const allowWrites = process.env.HEARTH_MCP_ENABLE_WRITE === 'true';
-const server = createMcpServer({ accountId, allowWrites });
+const server = createMcpServer({
+  accountId,
+  allowWrites,
+  // `mode: 'home'` reaches the demo account's Home space as its owner.
+  resolveSpace: async (mode) => ({
+    accountId: mode === 'home' ? await getDemoHomeAccountId() : accountId,
+    deniedTools: deniedTools('owner', [...ALL_MEMBER_PERMISSIONS], mode),
+  }),
+});
 await server.connect(new StdioServerTransport());
 // stdout is the JSON-RPC channel — human output goes to stderr only.
 console.error(

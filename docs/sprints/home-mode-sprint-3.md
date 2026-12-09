@@ -84,4 +84,27 @@ schema and migration, reviewed every diff, and fixed what review and QA found.
 - **Chat composer placeholder** still says "Ask about your properties…" on Home.
 - **`myhome.554properties.com`** Worker route and Supabase redirect URL (needs
   the owner).
-- **MCP `mode` argument.**
+- ~~**MCP `mode` argument.**~~ Done in this branch (see below).
+
+## Addendum — MCP `mode` argument (PLAN-MYHOME §3)
+- Every MCP tool takes an optional `mode: 'rental' | 'home'`. Home-only tools
+  (`get_home_summary`) default to Home, Rental-only tools default to Rental,
+  and shared tools default to the connection's `X-Account-Mode` (Rental if
+  absent).
+- Side and permissions are resolved per call (`resolveRequestSpace` in
+  `plugins/auth.ts`, which re-resolves the Supabase identity for the other
+  side). The tool list only hides what the caller's role can't write. Calling
+  a tool on the wrong side, with no Home access (403) or with no Home space
+  (404) returns an MCP error result. It never falls back to the other side's
+  books.
+- Stdio reaches the demo Home space as owner. MCP resources stay Rental-only
+  for now.
+- Tests: `mcp-mode.test.ts` (8, in-process) and 3 HTTP cases in
+  `mcp-http.test.ts` (owner reaches Home, member refused, no space → 404 text).
+- Local model (MCP-1 wiring, MCP-2 tests): 31.7k completion tokens and 206 s,
+  with **nothing applied automatically**. The context paths were given relative
+  to `apps/api` rather than the repo root, so the model never saw the files.
+  It invented a low-level `Server` rewrite (raw zod as JSON schema; parsing
+  with the un-extended schema, which would drop `mode`). Its helper logic and
+  the test file were kept; the registration loop was re-applied by hand on
+  `McpServer.registerTool`. Lesson: pass repo-root paths.

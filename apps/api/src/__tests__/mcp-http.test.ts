@@ -264,3 +264,50 @@ describe('POST /mcp: authorized', () => {
     expect(asB).toEqual([]);
   });
 });
+
+describe('POST /mcp: mode argument (Rental | Home)', () => {
+  beforeAll(async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/home/space',
+      headers: { authorization: `Bearer ${ownerAToken}` },
+    });
+    expect([200, 201]).toContain(res.statusCode);
+  });
+
+  async function callToolError(token: string, name: string, args: Record<string, unknown>) {
+    const result = (await (await mcpClient(token)).callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: Array<{ type: string; text: string }>;
+    };
+    expect(result.isError).toBe(true);
+    return result.content[0]!.text;
+  }
+
+  it("lets the owner reach their Home space, apart from the rental books", async () => {
+    const client = await mcpClient(ownerAToken);
+    const summary = await callToolJson(client, 'get_home_summary');
+    expect(summary.pendingReviewCount).toBe(0);
+    const homeProps = await callToolJson(client, 'list_properties', { mode: 'home' });
+    expect(homeProps.map((p: { addressLine1: string }) => p.addressLine1)).not.toContain(
+      propertyAAddress,
+    );
+  });
+
+  it("refuses a rental team member the owner's Home space", async () => {
+    expect(await callToolError(memberToken, 'get_home_summary', {})).toMatch(/Home space/);
+    expect(await callToolError(memberToken, 'list_properties', { mode: 'home' })).toMatch(
+      /Home space/,
+    );
+    // Their own side still works.
+    expect(await callToolJson(await mcpClient(memberToken), 'list_properties')).toBeInstanceOf(
+      Array,
+    );
+  });
+
+  it('reports a missing Home space instead of falling back to Rental', async () => {
+    expect(await callToolError(ownerBToken, 'list_properties', { mode: 'home' })).toMatch(
+      /no Home space/,
+    );
+  });
+});

@@ -39,6 +39,10 @@ declare module 'fastify' {
     // permission and all guards no-op.
     userRole: UserRole;
     userPermissions: MemberPermission[];
+    // The verified Supabase identity behind this request (Supabase mode only),
+    // kept so a surface can resolve the *other* side for the same caller —
+    // the MCP `mode` argument does (resolveRequestSpace). Null in demo mode.
+    authSubject: { sub: string; email: string | undefined } | null;
   }
 }
 
@@ -57,7 +61,7 @@ export async function getDemoAccountId(): Promise<string> {
 
 /** Demo mode's home space (the seeded one linked to the demo account), or a
  *  404 when it hasn't been created. Only a found id is cached. */
-async function getDemoHomeAccountId(): Promise<string> {
+export async function getDemoHomeAccountId(): Promise<string> {
   if (cachedHomeAccountId) return cachedHomeAccountId;
   const parentAccountId = await getDemoAccountId();
   const home = await prisma.account.findUnique({
@@ -132,6 +136,7 @@ export function registerAuth(app: FastifyInstance): void {
   // before any handler runs.
   app.decorateRequest('userPermissions', null as unknown as MemberPermission[]);
   app.decorateRequest('accountMode', 'rental');
+  app.decorateRequest('authSubject', null);
   app.addHook('onRequest', async (req, reply) => {
     if (req.url.startsWith('/api/v1/healthz')) return;
     // Internal automation endpoints authenticate with their own shared secret
@@ -177,6 +182,7 @@ export function registerAuth(app: FastifyInstance): void {
       const email = typeof payload.email === 'string' ? payload.email : undefined;
       const identity = await resolveAccountForIdentity(payload.sub, email, mode);
       req.accountId = identity.accountId;
+      req.authSubject = { sub: payload.sub, email };
       req.userId = identity.userId;
       req.userRole = identity.role;
       req.userPermissions = identity.permissions;
@@ -193,4 +199,24 @@ export function registerAuth(app: FastifyInstance): void {
     req.userRole = 'owner';
     req.userPermissions = [...ALL_MEMBER_PERMISSIONS];
   });
+}
+
+/** The caller's account + authorization on a given side, for a surface that
+ *  picks the side per call rather than per request (the MCP `mode` argument).
+ *  Same rules as the onRequest hook: Supabase mode re-resolves the identity
+ *  (404 no Home space, 403 no User row there); demo mode is an all-permission
+ *  owner on either side. */
+export async function resolveRequestSpace(
+  req: FastifyRequest,
+  mode: AccountMode,
+): Promise<{ accountId: string; role: UserRole; permissions: MemberPermission[] }> {
+  if (mode === req.accountMode) {
+    return { accountId: req.accountId, role: req.userRole, permissions: req.userPermissions };
+  }
+  if (req.authSubject) {
+    const identity = await resolveAccountForIdentity(req.authSubject.sub, req.authSubject.email, mode);
+    return { accountId: identity.accountId, role: identity.role, permissions: identity.permissions };
+  }
+  const accountId = mode === 'home' ? await getDemoHomeAccountId() : await getDemoAccountId();
+  return { accountId, role: 'owner', permissions: [...ALL_MEMBER_PERMISSIONS] };
 }
