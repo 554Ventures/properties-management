@@ -8,18 +8,23 @@ import { cx } from '../../lib/cx';
 import { useAuth } from '../../state/auth';
 import { BottomSheet } from '../ui/BottomSheet';
 import { IconMail, IconMore, IconPlus } from '../ui/icons';
-import { MOBILE_PRIMARY, navItems, settingsItem, type NavItem } from './navItems';
+import type { AccountMode } from '@hearth/shared';
+import { useAccountMode } from '../../state/accountMode';
+import { ModeSwitch } from './ModeSwitch';
+import { mobilePrimaryFor, navItemsFor, settingsItem, type NavItem } from './navItems';
 import { NavItemLink, navLinkClasses } from './navLink';
 
-// Destinations surfaced directly as tabs, in bar order.
-const primaryTabs: NavItem[] = MOBILE_PRIMARY.map(
-  (path) => navItems.find((item) => item.to === path)!,
-);
-// Everything else lives behind "More" (Settings appended, matching the sidebar).
-const overflowItems: NavItem[] = [
-  ...navItems.filter((item) => !MOBILE_PRIMARY.includes(item.to)),
-  settingsItem,
-];
+// Destinations surfaced directly as tabs, in bar order; everything else lives
+// behind "More" (Settings appended, matching the sidebar). Per side
+// (Rental | Home), since the two menus differ.
+function tabsFor(mode: AccountMode): { primaryTabs: NavItem[]; overflowItems: NavItem[] } {
+  const items = navItemsFor(mode);
+  const primary = mobilePrimaryFor(mode);
+  return {
+    primaryTabs: primary.map((path) => items.find((item) => item.to === path)!),
+    overflowItems: [...items.filter((item) => !primary.includes(item.to)), settingsItem],
+  };
+}
 
 function tabClasses(isActive: boolean): string {
   return cx(
@@ -29,13 +34,16 @@ function tabClasses(isActive: boolean): string {
 }
 
 function isPathActive(pathname: string, item: NavItem): boolean {
-  return item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
+  return item.end
+    ? pathname === item.to
+    : pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 
 export function BottomTabBar({ onFeedbackClick }: { onFeedbackClick?: () => void }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const { pathname } = useLocation();
   const { enabled, signOut } = useAuth();
+  const { primaryTabs, overflowItems } = tabsFor(useAccountMode());
 
   // "More" reflects the active route whenever you're on one of its destinations.
   const overflowActive = overflowItems.some((item) => isPathActive(pathname, item));
@@ -50,10 +58,7 @@ export function BottomTabBar({ onFeedbackClick }: { onFeedbackClick?: () => void
           <TabLink item={primaryTabs[0]!} />
           <TabLink item={primaryTabs[1]!} />
           <li className="flex-1">
-            <NavLink
-              to="/money/new"
-              className={() => cx(tabClasses(false), 'text-brand')}
-            >
+            <NavLink to="/money/new" className={() => cx(tabClasses(false), 'text-brand')}>
               <span className="grid h-7 w-7 place-items-center rounded-full bg-brand text-ink-on-brand">
                 <IconPlus size={16} />
               </span>
@@ -76,7 +81,13 @@ export function BottomTabBar({ onFeedbackClick }: { onFeedbackClick?: () => void
         </ul>
       </nav>
 
-      <BottomSheet open={moreOpen} onClose={() => setMoreOpen(false)} label="More menu" title="More">
+      <BottomSheet
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        label="More menu"
+        title="More"
+      >
+        <ModeSwitch className="mb-3" onSwitched={() => setMoreOpen(false)} />
         <ul className="flex flex-col gap-1">
           {overflowItems.map((item) => (
             <li key={item.to}>

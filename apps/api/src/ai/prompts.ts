@@ -9,7 +9,12 @@
 // screen the user is on). Putting the volatile line first, as this prompt
 // used to, made the whole rules block uncacheable.
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/messages/messages';
-import { ASSISTANT_NAME, RentPaymentMethodSchema, ReportTypeSchema } from '@hearth/shared';
+import {
+  ASSISTANT_NAME,
+  RentPaymentMethodSchema,
+  ReportTypeSchema,
+  type AccountType,
+} from '@hearth/shared';
 
 export interface SystemPromptContext {
   accountName: string;
@@ -17,6 +22,8 @@ export interface SystemPromptContext {
   unitCount: number;
   todayIso: string; // "YYYY-MM-DD"
   period: string; // "YYYY-MM"
+  /** 'home' = a Home space (PLAN-MYHOME): the house the owner lives in. Absent = rental. */
+  accountType?: AccountType;
   screen?: { screen: string; entityId?: string };
 }
 
@@ -69,7 +76,9 @@ function staticPrompt(): string {
 /** The per-request half: account figures, the date, and the current screen. */
 function volatilePrompt(ctx: SystemPromptContext): string {
   const lines = [
-    `Account context: you are assisting ${ctx.accountName}, who owns ${ctx.propertyCount} properties with ${ctx.unitCount} units. Today's date is ${ctx.todayIso}; the current rent period is ${ctx.period}.`,
+    ctx.accountType === 'home'
+      ? `Account context: this is ${ctx.accountName}, the Home space for the house the user lives in — not a rental. It has no tenants, units, leases or rent, so never suggest rent collection, late fees or Schedule E; treat its money as household spending on the home. Today's date is ${ctx.todayIso}; the current month is ${ctx.period}.`
+      : `Account context: you are assisting ${ctx.accountName}, who owns ${ctx.propertyCount} properties with ${ctx.unitCount} units. Today's date is ${ctx.todayIso}; the current rent period is ${ctx.period}.`,
   ];
   if (ctx.screen) {
     lines.push(

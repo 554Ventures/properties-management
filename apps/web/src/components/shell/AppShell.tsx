@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { cx } from '../../lib/cx';
+import { useAccountMode } from '../../state/accountMode';
 import { ChatProvider, useChat } from '../../state/chat';
 import { ChatDrawer } from '../chat/ChatDrawer';
 import { ChatLauncher } from '../chat/ChatLauncher';
@@ -51,8 +52,11 @@ function ShellLayout() {
 }
 
 export function AppShell() {
+  // Keyed by side: chat sessions belong to one account on the API, so a
+  // Rental conversation must not carry over to Home (or back).
+  const mode = useAccountMode();
   return (
-    <ChatProvider>
+    <ChatProvider key={mode}>
       <ShellLayout />
     </ChatProvider>
   );

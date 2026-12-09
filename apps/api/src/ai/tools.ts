@@ -991,11 +991,15 @@ export function findRenderTool(name: string): RenderToolDef | undefined {
   return renderTools.find((t) => t.name === name);
 }
 
-/** All tools (service + render) in Anthropic tool format. */
-export function anthropicToolDefs(): Tool[] {
-  return [...serviceTools, ...renderTools].map((t) => ({
-    name: t.name,
-    description: t.description,
-    input_schema: zodToJsonSchema(t.inputSchema, { $refStrategy: 'none' }) as Tool['input_schema'],
-  }));
+/** All tools (service + render) in Anthropic tool format. Home mode
+ *  (PLAN-MYHOME §5) leaves out the Rental-only tools entirely, so the model
+ *  never sees what it couldn't run; Rental stays byte-identical. */
+export function anthropicToolDefs(mode: AccountMode = 'rental'): Tool[] {
+  return [...serviceTools, ...renderTools]
+    .filter((t) => mode === 'rental' || !RENTAL_ONLY_TOOLS.has(t.name))
+    .map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: zodToJsonSchema(t.inputSchema, { $refStrategy: 'none' }) as Tool['input_schema'],
+    }));
 }

@@ -1,9 +1,13 @@
-// Home mode (docs/PLAN-MYHOME.md §3): whether this account has a Home space
-// yet, and creating it on the first switch to Home. Both run on the Rental
-// side — the client has no home space to address until this creates one.
+// Home mode (docs/PLAN-MYHOME.md §3, §5): whether this account has a Home space
+// yet, creating it on the first switch to Home, and the Home side's own house
+// profile and dashboard summary. The space routes run on the Rental side — the
+// client has no home space to address until this creates one.
 import type { FastifyInstance } from 'fastify';
-import { requireMode, requireOwner } from '../lib/authz';
+import { HomeProfileInputSchema } from '@hearth/shared';
+import { requireMode, requireOwner, requirePermission } from '../lib/authz';
 import { prisma } from '../lib/prisma';
+import { parseBody } from '../plugins/zod-validation';
+import * as homeService from '../services/home.service';
 import * as homeSpaceService from '../services/home-space.service';
 
 export async function homeRoutes(app: FastifyInstance): Promise<void> {
@@ -24,4 +28,19 @@ export async function homeRoutes(app: FastifyInstance): Promise<void> {
     const result = await homeSpaceService.createHomeSpace(req.accountId, owner);
     return reply.code(result.created ? 201 : 200).send({ homeSpace: result.homeSpace });
   });
+
+  // The Home side itself (PLAN-MYHOME §5). Home-mode only.
+  const onHome = requireMode('home');
+
+  app.get('/home/profile', { preHandler: onHome }, async (req) =>
+    homeService.getProfile(req.accountId),
+  );
+
+  app.put('/home/profile', { preHandler: [onHome, requirePermission('properties')] }, async (req) =>
+    homeService.saveProfile(req.accountId, parseBody(HomeProfileInputSchema, req.body)),
+  );
+
+  app.get('/home/summary', { preHandler: onHome }, async (req) =>
+    homeService.getSummary(req.accountId),
+  );
 }

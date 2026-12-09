@@ -45,7 +45,7 @@ import {
   NotFoundError,
   PlaidNotConnectedError,
 } from '../lib/errors';
-import { categoryScope } from '../lib/category-scope';
+import { accountTypeOf, categoryScope } from '../lib/category-scope';
 import { prisma } from '../lib/prisma';
 import { isUniqueConstraintError } from '../lib/prisma-errors';
 import { NON_RENTAL_INCOME_CATEGORY, NON_RENTAL_INCOME_RULES } from '../lib/schedule-e';
@@ -281,6 +281,24 @@ const INCOME_KEYWORD_RULES = NON_RENTAL_INCOME_RULES.map((r) => ({
   confidence: r.confidence,
 }));
 
+// Household rules for a Home space (PLAN-MYHOME §2). Same shape, but the
+// names are the home category set (seed-constants HOME_CATEGORIES), since a
+// home space can't see the Schedule E names above.
+const HOME_KEYWORD_RULES: Array<{ pattern: RegExp; categoryName: string; confidence: number }> = [
+  { pattern: /mortgage|home loan/i, categoryName: 'Mortgage Payment', confidence: 0.84 },
+  { pattern: /property tax|tax collector|county treasurer/i, categoryName: 'Property Tax', confidence: 0.84 },
+  { pattern: /insur/i, categoryName: 'Homeowners Insurance', confidence: 0.84 },
+  { pattern: /\bhoa\b|homeowners assoc/i, categoryName: 'HOA Dues', confidence: 0.84 },
+  { pattern: /electric|water|gas|sewer|utility/i, categoryName: 'Utilities', confidence: 0.84 },
+  { pattern: /internet|comcast|verizon|xfinity|spectrum|at&t/i, categoryName: 'Internet & Phone', confidence: 0.8 },
+  { pattern: /plumb|roof|repair|hvac|handyman/i, categoryName: 'Repairs & Maintenance', confidence: 0.84 },
+  { pattern: /home depot|lowe'?s|ace hardware/i, categoryName: 'Repairs & Maintenance', confidence: 0.7 },
+  { pattern: /lawn|landscap|garden/i, categoryName: 'Lawn & Garden', confidence: 0.8 },
+  { pattern: /clean|maid/i, categoryName: 'Cleaning', confidence: 0.8 },
+];
+const HOME_FALLBACK = { categoryName: 'Other Home Expense', confidence: 0.62 };
+const HOME_INCOME_FALLBACK = { categoryName: 'Other Home Income', confidence: 0.5 };
+
 export type SuggestionSource = 'learned' | 'keyword' | 'fallback';
 
 export async function suggestCategory(
@@ -301,7 +319,17 @@ export async function suggestCategory(
   const text = `${partialTxn.description ?? ''} ${partialTxn.vendor ?? ''}`;
   let pick: { categoryName: string; confidence: number };
   let source: SuggestionSource;
-  if (partialTxn.type === 'income') {
+  const isHome = (await accountTypeOf(accountId)) === 'home';
+  if (isHome) {
+    if (partialTxn.type === 'income') {
+      pick = HOME_INCOME_FALLBACK;
+      source = 'fallback';
+    } else {
+      const rule = HOME_KEYWORD_RULES.find((r) => r.pattern.test(text));
+      pick = rule ?? HOME_FALLBACK;
+      source = rule ? 'keyword' : 'fallback';
+    }
+  } else if (partialTxn.type === 'income') {
     const rule = INCOME_KEYWORD_RULES.find((r) => r.pattern.test(text));
     pick = rule ?? INCOME_FALLBACK;
     source = rule ? 'keyword' : 'fallback';

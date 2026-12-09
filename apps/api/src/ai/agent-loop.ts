@@ -141,9 +141,10 @@ async function runLoop(params: LoopParams): Promise<void> {
     // calendar (WS4) so its answers line up with the tz-bucketed tool data.
     todayIso: startOfDayInTz(new Date(), account.timezone).toISOString().slice(0, 10),
     period: currentPeriodInTz(account.timezone),
+    ...(params.accountMode === 'home' ? { accountType: 'home' as const } : {}),
     ...(context ? { screen: context } : {}),
   });
-  const tools = anthropicToolDefs();
+  const tools = anthropicToolDefs(params.accountMode ?? 'rental');
   const ai = createAiClient();
 
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
