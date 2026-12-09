@@ -11,7 +11,12 @@
 // Everything the user has to *read* — those same conditions — renders as a
 // full-bleed strip above the header row, where the copy fits.
 import { useRef, useState } from 'react';
-import type { Category, ReviewQueueItem, TransactionClassification } from '@hearth/shared';
+import type {
+  BankRouteReason,
+  Category,
+  ReviewQueueItem,
+  TransactionClassification,
+} from '@hearth/shared';
 import { ApiClientError } from '../../api/client';
 import {
   useConfirmTransaction,
@@ -60,6 +65,16 @@ export const LOW_CONFIDENCE_GATE = 0.7;
  *  partially-paid charge, is a match worth opening the row for. */
 const RENT_MATCH_UNCONTESTED_CONFIDENCE = 0.9;
 
+/** Why the router stamped this row onto this side (HM-34). The strip names the
+ *  rule in words — a rule you can override by moving the row is a rule you
+ *  should be able to read before you decide. */
+const ROUTE_REASON_TEXT: Record<BankRouteReason, string> = {
+  mortgage: 'because it matches your mortgage payment',
+  rent: 'because it looks like rent',
+  memory: 'because you sent this vendor there before',
+  property: 'because it names your property',
+};
+
 interface LinkedRent {
   rentPaymentId: string;
   leaseId: string;
@@ -101,6 +116,7 @@ export function ReviewItemCard({ item, categoryOptions, canMoney, onSettled }: R
   const homeSpace = useHomeSpace(isOwner && mode === 'rental');
   const canMove = isOwner && (mode === 'home' || homeSpace.data?.homeSpace != null);
   const otherSide = mode === 'home' ? 'Rental' : 'Home';
+  const thisSide = mode === 'home' ? 'Home' : 'Rental';
   const clearMortgageLink = useUpdateTransaction();
   const properties = useProperties();
   const { toast } = useToast();
@@ -434,6 +450,22 @@ export function ReviewItemCard({ item, categoryOptions, canMoney, onSettled }: R
                   Not a mortgage payment
                 </Button>
               )}
+            </div>
+          </ReviewStrip>
+        )}
+        {/* A rule put this row on this side, which is exactly the case where the
+            rule is most likely wrong (a shared account, a vendor you use on both
+            sides). Say so, and offer the move right here rather than making the
+            owner open the row's actions menu. */}
+        {item.sharedRouteReason && canMove && (
+          <ReviewStrip tone="warning">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <p>
+                Routed to {thisSide} {ROUTE_REASON_TEXT[item.sharedRouteReason]} — wrong side?
+              </p>
+              <Button variant="ghost" size="sm" busy={move.isPending} onClick={moveItem}>
+                Move to {otherSide}
+              </Button>
             </div>
           </ReviewStrip>
         )}

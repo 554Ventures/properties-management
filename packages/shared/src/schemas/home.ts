@@ -1,5 +1,6 @@
 // Home mode (docs/PLAN-MYHOME.md): the linked Home space of an account.
 import { z } from 'zod';
+import { TransactionTypeSchema } from '../enums';
 
 export const HomeSpaceSchema = z.object({
   /** The home space's own Account id. */
@@ -104,3 +105,45 @@ export const MoveTransactionResponseSchema = z.object({
   movedTo: z.enum(['rental', 'home']),
 });
 export type MoveTransactionResponse = z.infer<typeof MoveTransactionResponseSchema>;
+
+// ── Shared-account routing + "Which side?" inbox (PLAN-MYHOME §5a step 3) ────
+
+/**
+ * Why the shared-account router sent a row where it did. Present only on rows
+ * a rule routed from a Shared bank account; drives the "Routed to Home —
+ * wrong side?" chip.
+ */
+export const BankRouteReasonSchema = z.enum(['mortgage', 'rent', 'memory', 'property']);
+export type BankRouteReason = z.infer<typeof BankRouteReasonSchema>;
+
+/** One Shared-account bank row the router had no signal for. Not yet a transaction on either side. */
+export const BankInboxItemSchema = z.object({
+  id: z.string(),
+  date: z.string().datetime(),
+  amountCents: z.number().int().positive(),
+  type: TransactionTypeSchema,
+  description: z.string(),
+  vendor: z.string().nullable(),
+  /** The bank account it came from ("Checking"), null when unknown. */
+  bankAccountName: z.string().nullable(),
+  bankAccountMask: z.string().nullable(),
+});
+export type BankInboxItem = z.infer<typeof BankInboxItemSchema>;
+
+/** GET /bank-inbox (owner-only; same list from either side, newest first). */
+export const BankInboxResponseSchema = z.object({
+  items: z.array(BankInboxItemSchema),
+  total: z.number().int().nonnegative(),
+});
+export type BankInboxResponse = z.infer<typeof BankInboxResponseSchema>;
+
+/** POST /bank-inbox/:id/route — the owner picks the side. Split is Phase 2. */
+export const RouteBankInboxItemInputSchema = z.object({ side: z.enum(['rental', 'home']) });
+export type RouteBankInboxItemInput = z.infer<typeof RouteBankInboxItemInputSchema>;
+
+export const RouteBankInboxItemResponseSchema = z.object({
+  /** The new pending_review transaction on the chosen side. */
+  transactionId: z.string(),
+  routedTo: z.enum(['rental', 'home']),
+});
+export type RouteBankInboxItemResponse = z.infer<typeof RouteBankInboxItemResponseSchema>;

@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAuth } from './plugins/auth';
 import { registerErrorHandler } from './plugins/error-handler';
 import { bankAccountsRoutes } from './routes/bank-accounts';
+import { bankInboxRoutes } from './routes/bank-inbox';
 import { categoriesRoutes } from './routes/categories';
 import { chatRoutes } from './routes/chat';
 import { contractorsRoutes } from './routes/contractors';
@@ -112,6 +113,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
       await api.register(settingsRoutes);
       await api.register(homeRoutes);
       await api.register(bankAccountsRoutes);
+      await api.register(bankInboxRoutes);
       await api.register(teamRoutes);
       await api.register(devicesRoutes);
       await api.register(feedbackRoutes);

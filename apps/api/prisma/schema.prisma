@@ -62,29 +62,31 @@ model Account {
   parentAccountId       String?   @unique
   createdAt             DateTime  @default(now())
 
-  parentAccount          Account?               @relation("HomeSpace", fields: [parentAccountId], references: [id], onDelete: Cascade)
-  homeSpace              Account?               @relation("HomeSpace")
-  properties             Property[]
-  tenants                Tenant[]
-  categories             Category[]
-  transactions           Transaction[]
-  workOrders             WorkOrder[]
-  reports                Report[]
-  insights               Insight[]
-  chatSessions           ChatSession[]
-  integrations           Integration[]
-  auditLogs              AuditLog[]
-  users                  User[]
-  invites                Invite[]
-  documents              Document[]
-  contractors            Contractor[]
-  pushDevices            PushDevice[]
-  recurringTemplates     RecurringTemplate[]
-  feedback               Feedback[]
-  onboarding             OnboardingState?
-  vendorCategoryMemories VendorCategoryMemory[]
-  bankSyncDiscrepancies  BankSyncDiscrepancy[]
-  bankImportRoutes       BankImportRoute[]
+  parentAccount            Account?                  @relation("HomeSpace", fields: [parentAccountId], references: [id], onDelete: Cascade)
+  homeSpace                Account?                  @relation("HomeSpace")
+  properties               Property[]
+  tenants                  Tenant[]
+  categories               Category[]
+  transactions             Transaction[]
+  workOrders               WorkOrder[]
+  reports                  Report[]
+  insights                 Insight[]
+  chatSessions             ChatSession[]
+  integrations             Integration[]
+  auditLogs                AuditLog[]
+  users                    User[]
+  invites                  Invite[]
+  documents                Document[]
+  contractors              Contractor[]
+  pushDevices              PushDevice[]
+  recurringTemplates       RecurringTemplate[]
+  feedback                 Feedback[]
+  onboarding               OnboardingState?
+  vendorCategoryMemories   VendorCategoryMemory[]
+  bankSyncDiscrepancies    BankSyncDiscrepancy[]
+  bankImportRoutes         BankImportRoute[]
+  vendorRouteMemories      VendorRouteMemory[]
+  unroutedBankTransactions UnroutedBankTransaction[]
 }
 
 // Getting-started checklist state (one row per account, created lazily on the
@@ -738,8 +740,8 @@ model Integration {
   syncFailureCount Int       @default(0)
   createdAt        DateTime  @default(now())
 
-  account       Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  bankAccounts  BankAccountRoute[]
+  account      Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  bankAccounts BankAccountRoute[]
 
   @@index([accountId])
 }
@@ -772,13 +774,58 @@ model BankImportRoute {
   parentAccountId   String // the rental account that owns the connection
   externalId        String // provider transaction id (matches Transaction.externalId)
   routedToAccountId String // the rental account itself or its home space
-  routedBy          String // 'rule' (account side at import) | 'user' (a move)
+  routedBy          String // 'rule' (account side at import) | 'user' (a move or an inbox choice)
+  // BankRouteReason (@hearth/shared) when the shared-account router placed the
+  // row: mortgage | rent | memory | property. Null for a plain side route or a
+  // user choice — so a move clears the "wrong side?" chip.
+  reason            String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   parentAccount Account @relation(fields: [parentAccountId], references: [id], onDelete: Cascade)
 
   @@unique([parentAccountId, externalId])
+}
+
+// Which side a vendor's rows from a Shared bank account belong to (PLAN-MYHOME
+// §5a): the same pattern as VendorCategoryMemory, learned from moves and
+// "Which side?" choices. One row per vendor key per rental account.
+model VendorRouteMemory {
+  id              String   @id @default(cuid())
+  parentAccountId String // the rental account that owns the connection
+  vendorKey       String // categoryMemoryKey(vendor, description)
+  side            String // 'rental' | 'home'
+  hitCount        Int      @default(1)
+  updatedAt       DateTime @updatedAt
+
+  parentAccount Account @relation(fields: [parentAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([parentAccountId, vendorKey])
+}
+
+// A Shared-account bank row the router had no signal for: the "Which side?"
+// inbox. Held here, outside Transaction, so it shows on neither side (and to no
+// team member) until the owner picks one; then it becomes a pending_review
+// transaction there and this row is deleted. A sync's modified/removed apply
+// here too. Counts as synced for dedup.
+model UnroutedBankTransaction {
+  id              String   @id @default(cuid())
+  parentAccountId String // the rental account that owns the connection
+  integrationId   String?
+  externalId      String
+  bankAccountId   String?
+  date            DateTime
+  amountCents     Int
+  type            String // TransactionType: income | expense
+  description     String
+  vendor          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  parentAccount Account @relation(fields: [parentAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([parentAccountId, externalId])
+  @@index([parentAccountId])
 }
 
 // A device registered for push notifications (Phase 2 iOS shell). Account is
