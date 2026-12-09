@@ -10,6 +10,8 @@ import type { OAuthGrant } from '@supabase/supabase-js';
 import type {
   AccountMember,
   AccountSettings,
+  BankAccount,
+  BankAccountSide,
   GraceDaysBasis,
   Integration,
   IntegrationType,
@@ -19,6 +21,7 @@ import type {
 } from '@hearth/shared';
 import { MemberPermissionSchema } from '@hearth/shared';
 import {
+  useBankAccounts,
   useCreatePlaidLinkToken,
   useCurrentUser,
   useDisconnectIntegration,
@@ -29,6 +32,7 @@ import {
   usePushDevices,
   useRemoveMember,
   useRevokeInvite,
+  useSetBankAccountSide,
   useSettings,
   useTeam,
   useUpdateMember,
@@ -57,6 +61,7 @@ import {
 import { isNativeApp } from '../native/platform';
 import { reenablePush } from '../native/push';
 import { useAuth } from '../state/auth';
+import { useAccountMode } from '../state/accountMode';
 
 const TIMEZONES = [
   'America/New_York',
@@ -70,6 +75,7 @@ const TIMEZONES = [
 
 export function Settings() {
   usePageTitle('Settings');
+  const mode = useAccountMode();
   const settings = useSettings();
   const integrations = useIntegrations();
   const location = useLocation();
@@ -92,59 +98,67 @@ export function Settings() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="flex flex-col gap-6">
-          <section aria-label="Account">
-            {settings.isPending ? (
-              <Card>
-                <Skeleton className="h-64 w-full" />
-              </Card>
-            ) : settings.isError ? (
-              <ErrorNotice error={settings.error} onRetry={() => void settings.refetch()} />
-            ) : (
-              <AccountForm account={settings.data} />
-            )}
-          </section>
+          {mode === 'home' ? (
+            <HomeSideNote />
+          ) : (
+            <section aria-label="Account">
+              {settings.isPending ? (
+                <Card>
+                  <Skeleton className="h-64 w-full" />
+                </Card>
+              ) : settings.isError ? (
+                <ErrorNotice error={settings.error} onRetry={() => void settings.refetch()} />
+              ) : (
+                <AccountForm account={settings.data} />
+              )}
+            </section>
+          )}
 
           <NotificationsSection />
         </div>
 
         <div className="flex flex-col gap-6">
-          <section id="integrations" aria-label="Integrations">
-            <Card>
-              <h2 className="mb-3 text-sm font-semibold text-ink">Integrations</h2>
-              {integrations.isPending ? (
-                <Skeleton className="h-40 w-full" />
-              ) : integrations.isError ? (
-                <ErrorNotice
-                  error={integrations.error}
-                  onRetry={() => void integrations.refetch()}
-                />
-              ) : (
-                <>
-                  <ul className="divide-y divide-border">
-                    {visibleIntegrations(integrations.data).map((known) => {
-                      const row = integrations.data.find((i) => i.type === known.type) ?? known;
-                      return known.type === 'stripe_fc' ? (
-                        <StripeFcIntegrationRow key={known.type} row={row} />
-                      ) : (
-                        <PlaidIntegrationRow key={known.type} row={row} />
-                      );
-                    })}
-                  </ul>
-                  {integrations.data.filter(
-                    (i) => (i.type === 'plaid' || i.type === 'stripe_fc') && i.status === 'connected',
-                  ).length > 1 && (
-                    <p className="mt-3 text-xs text-warning">
-                      Both bank feeds are connected. If they cover the same bank account, the same
-                      transaction can import twice (each feed uses its own ids) — the review queue
-                      flags likely duplicates, but connecting one feed per account is safer.
-                    </p>
-                  )}
-                </>
-              )}
-            </Card>
-          </section>
+          {mode === 'rental' && (
+            <section id="integrations" aria-label="Integrations">
+              <Card>
+                <h2 className="mb-3 text-sm font-semibold text-ink">Integrations</h2>
+                {integrations.isPending ? (
+                  <Skeleton className="h-40 w-full" />
+                ) : integrations.isError ? (
+                  <ErrorNotice
+                    error={integrations.error}
+                    onRetry={() => void integrations.refetch()}
+                  />
+                ) : (
+                  <>
+                    <ul className="divide-y divide-border">
+                      {visibleIntegrations(integrations.data).map((known) => {
+                        const row = integrations.data.find((i) => i.type === known.type) ?? known;
+                        return known.type === 'stripe_fc' ? (
+                          <StripeFcIntegrationRow key={known.type} row={row} />
+                        ) : (
+                          <PlaidIntegrationRow key={known.type} row={row} />
+                        );
+                      })}
+                    </ul>
+                    {integrations.data.filter(
+                      (i) => (i.type === 'plaid' || i.type === 'stripe_fc') && i.status === 'connected',
+                    ).length > 1 && (
+                      <p className="mt-3 text-xs text-warning">
+                        Both bank feeds are connected. If they cover the same bank account, the same
+                        transaction can import twice (each feed uses its own ids) — the review queue
+                        flags likely duplicates, but connecting one feed per account is safer.
+                      </p>
+                    )}
+                  </>
+                )}
+              </Card>
+            </section>
+          )}
 
-          <TeamSection />
+          <BankAccountsSection />
+
+          {mode === 'rental' && <TeamSection />}
 
           <ConnectedClientsSection />
 
@@ -367,6 +381,106 @@ const PERMISSION_LABELS: Record<MemberPermission, string> = {
   reports: 'Reports',
   ai: 'AI assistant actions',
 };
+
+/** The Home side (PLAN-MYHOME §3) shares the Rental account's settings: account
+ *  details, the team and bank connections are edited there. */
+function HomeSideNote() {
+  return (
+    <section aria-label="Account">
+      <Card>
+        <h2 className="mb-2 text-sm font-semibold text-ink">Account</h2>
+        <p className="text-sm text-ink-muted">
+          Your account details, team and bank connections are managed on the Rental side.
+          Switch to Rental to change them — Home uses the same settings.
+        </p>
+      </Card>
+    </section>
+  );
+}
+
+const BANK_SIDE_LABELS: Record<BankAccountSide, string> = {
+  rental: 'Rental',
+  home: 'Home',
+  shared: 'Shared (goes to Rental for now)',
+};
+
+/** Settings → Bank (PLAN-MYHOME §5a): which side each bank account's new
+ *  transactions land on. Owner-only, the same list on both sides; hidden until
+ *  a sync has seen an account. */
+function BankAccountsSection() {
+  const me = useCurrentUser();
+  const isOwner = me.data?.role === 'owner';
+  const accounts = useBankAccounts(isOwner);
+
+  if (!isOwner || accounts.isPending) return null;
+  if (accounts.isError) {
+    return (
+      <section aria-label="Bank accounts">
+        <ErrorNotice error={accounts.error} onRetry={() => void accounts.refetch()} />
+      </section>
+    );
+  }
+  if (accounts.data.bankAccounts.length === 0) return null;
+
+  return (
+    <section aria-label="Bank accounts">
+      <Card>
+        <h2 className="mb-1 text-sm font-semibold text-ink">Bank accounts</h2>
+        <p className="mb-3 text-xs text-ink-muted">
+          {accounts.data.homeSpaceExists
+            ? 'Choose where each account’s new transactions go. Past transactions stay where they are — move one from the review queue if it landed on the wrong side.'
+            : 'Switch to Home once to set it up, then you can send an account’s transactions there.'}
+        </p>
+        <ul className="divide-y divide-border">
+          {accounts.data.bankAccounts.map((account) => (
+            <BankAccountRow
+              key={account.id}
+              account={account}
+              disabled={!accounts.data.homeSpaceExists}
+            />
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}
+
+function BankAccountRow({ account, disabled }: { account: BankAccount; disabled: boolean }) {
+  const setSide = useSetBankAccountSide();
+  const { toast } = useToast();
+  const selectId = `bank-side-${account.id}`;
+  const label = account.mask ? `${account.name} ••${account.mask}` : account.name;
+
+  const onChange = (side: BankAccountSide) =>
+    setSide.mutate(
+      { id: account.id, side },
+      {
+        onSuccess: () => toast(`${label}: new transactions go to ${BANK_SIDE_LABELS[side]}.`, 'positive'),
+        onError: () => toast(`Could not update ${label}. Try again.`, 'danger'),
+      },
+    );
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <label htmlFor={selectId} className="text-sm font-medium text-ink">
+        {label}
+      </label>
+      <Select
+        id={selectId}
+        className="w-auto"
+        value={account.side}
+        disabled={disabled || setSide.isPending}
+        onChange={(e) => onChange(e.target.value as BankAccountSide)}
+      >
+        {(Object.keys(BANK_SIDE_LABELS) as BankAccountSide[]).map((side) => (
+          <option key={side} value={side}>
+            {BANK_SIDE_LABELS[side]}
+          </option>
+        ))}
+      </Select>
+    </li>
+  );
+}
 
 const ALL_PERMISSIONS = MemberPermissionSchema.options;
 

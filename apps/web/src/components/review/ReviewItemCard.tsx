@@ -15,13 +15,17 @@ import type { Category, ReviewQueueItem, TransactionClassification } from '@hear
 import { ApiClientError } from '../../api/client';
 import {
   useConfirmTransaction,
+  useCurrentUser,
   useDismissTransaction,
+  useHomeSpace,
   useLeaseDetail,
+  useMoveTransaction,
   useProperties,
   usePropertyDetail,
   useUpdateTransaction,
 } from '../../api/queries';
 import { cx } from '../../lib/cx';
+import { useAccountMode } from '../../state/accountMode';
 import { formatDate, formatMonth } from '../../lib/format';
 import { AiChip } from '../ai/AiChip';
 import {
@@ -88,6 +92,15 @@ export interface ReviewItemCardProps {
 export function ReviewItemCard({ item, categoryOptions, canMoney, onSettled }: ReviewItemCardProps) {
   const confirm = useConfirmTransaction();
   const dismiss = useDismissTransaction();
+  // Home mode (PLAN-MYHOME §5): the owner can send a misrouted row to the
+  // other side. Offered only once a home space exists.
+  const move = useMoveTransaction();
+  const mode = useAccountMode();
+  const me = useCurrentUser();
+  const isOwner = me.data?.role === 'owner';
+  const homeSpace = useHomeSpace(isOwner && mode === 'rental');
+  const canMove = isOwner && (mode === 'home' || homeSpace.data?.homeSpace != null);
+  const otherSide = mode === 'home' ? 'Rental' : 'Home';
   const clearMortgageLink = useUpdateTransaction();
   const properties = useProperties();
   const { toast } = useToast();
@@ -264,6 +277,21 @@ export function ReviewItemCard({ item, categoryOptions, canMoney, onSettled }: R
           err instanceof ApiClientError
             ? err.message
             : 'Could not dismiss the transaction. Try again.',
+          'danger',
+        ),
+    });
+  };
+
+  const moveItem = () => {
+    move.mutate(item.id, {
+      onSuccess: () => {
+        const heightPx = cardRef.current?.getBoundingClientRect().height ?? 0;
+        onSettled('moved', `Moved to ${otherSide}`, heightPx);
+        toast(`Moved “${item.description}” to ${otherSide}. Review it there.`, 'positive');
+      },
+      onError: (err) =>
+        toast(
+          err instanceof ApiClientError ? err.message : 'Could not move the transaction. Try again.',
           'danger',
         ),
     });
@@ -516,7 +544,12 @@ export function ReviewItemCard({ item, categoryOptions, canMoney, onSettled }: R
                 )}
                 <RowActions
                   context={`“${item.description}”`}
-                  actions={[{ label: 'Dismiss', onClick: dismissItem, busy: dismiss.isPending }]}
+                  actions={[
+                    { label: 'Dismiss', onClick: dismissItem, busy: dismiss.isPending },
+                    ...(canMove
+                      ? [{ label: `Move to ${otherSide}`, onClick: moveItem, busy: move.isPending }]
+                      : []),
+                  ]}
                 />
               </div>
             )}

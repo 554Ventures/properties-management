@@ -5,7 +5,7 @@
 // Write tools register only when allowWrites (HEARTH_MCP_ENABLE_WRITE, read in
 // index.ts) is set.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { serviceTools } from '../ai/tools';
+import { HOME_ONLY_TOOLS, serviceTools } from '../ai/tools';
 
 /**
  * Audit coverage per write tool lives in the services (each audits its own
@@ -27,6 +27,9 @@ export function registerMcpTools(
   for (const tool of serviceTools) {
     if (tool.write && !allowWrites) continue;
     if (deniedTools?.has(tool.name)) continue;
+    // MCP always runs on the Rental side (no mode argument yet), so Home-only
+    // tools are never offered.
+    if (HOME_ONLY_TOOLS.has(tool.name)) continue;
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },

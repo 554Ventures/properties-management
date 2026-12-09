@@ -12,6 +12,7 @@ import type {
   DismissAllReviewResponse,
   DuplicateSuggestion,
   ImportTransactionsResponse,
+  MoveTransactionResponse,
   ReceiptScanResponse,
   RentMatchSuggestion,
   ReviewQueueFilter,
@@ -41,6 +42,7 @@ import type { PlaidBankTransaction } from '../integrations/types';
 import { addDays, calendarDaysBetween, currentPeriod, iso, isoOrNull, periodOf } from '../lib/dates';
 import {
   BadRequestError,
+  ConflictError,
   ImportRateLimitedError,
   NotFoundError,
   PlaidNotConnectedError,
@@ -58,6 +60,13 @@ import {
 import type { UsageLog } from '../ai/agent-loop';
 import { createReceiptExtractor, type ReceiptImageMimetype } from '../ai/receipt';
 import { writeAudit, type AuditActor } from './audit.service';
+import {
+  homeSpaceIdOf,
+  recordImportRoute,
+  recordSeenBankAccounts,
+  rentalAccountIdOf,
+  resolveImportTarget,
+} from './bank-routing.service';
 import { descriptorNamesTenant } from './name-match';
 import {
   RENT_MATCH_WINDOW_DAYS,
@@ -1065,6 +1074,90 @@ export async function remove(
   });
 }
 
+/**
+ * Move a row to the other side — the rental account ↔ its home space
+ * (PLAN-MYHOME §5). The manual fix for a misrouted bank row. Every link into
+ * the old side (property, unit, category, splits, mortgage breakdown, work
+ * order, contractor, recurring template) is cleared, and the row re-enters the
+ * new side's review queue with a fresh category suggestion. A bank row's route
+ * is updated so a re-sync never re-imports it on the old side. Audited on both
+ * sides. Blocked for a row backing a rent deposit.
+ */
+export async function moveToOtherSide(
+  accountId: string,
+  id: string,
+  actor: AuditActor = 'user',
+): Promise<MoveTransactionResponse> {
+  const prior = await getOwned(accountId, id);
+  const rentalAccountId = await rentalAccountIdOf(accountId);
+  const homeSpaceId = await homeSpaceIdOf(rentalAccountId);
+  if (!homeSpaceId) throw new BadRequestError('set up Home before moving transactions to it');
+  const period = await rentLinkPeriod(id);
+  if (period) {
+    throw new BadRequestError(
+      `this transaction backs a recorded rent payment for ${period} and cannot be moved — unlink the deposit on the Rent page first`,
+    );
+  }
+  const movedTo: 'rental' | 'home' = accountId === homeSpaceId ? 'rental' : 'home';
+  const targetAccountId = movedTo === 'home' ? homeSpaceId : rentalAccountId;
+  const suggestion = await suggestCategory(targetAccountId, {
+    type: prior.type as TransactionType,
+    description: prior.description,
+    vendor: prior.vendor,
+  });
+  try {
+    await prisma.$transaction([
+      prisma.transactionSplit.deleteMany({ where: { transactionId: id } }),
+      prisma.bankSyncDiscrepancy.updateMany({
+        where: { transactionId: id },
+        data: { accountId: targetAccountId },
+      }),
+      prisma.transaction.update({
+        where: { id },
+        data: {
+          accountId: targetAccountId,
+          propertyId: null,
+          unitId: null,
+          categoryId: null,
+          contractorId: null,
+          mortgageId: null,
+          principalCents: null,
+          recurringTemplateId: null,
+          workOrderId: null,
+          status: 'pending_review',
+          aiSuggestedCategoryId: suggestion?.categoryId ?? null,
+          aiConfidence: suggestion?.confidence ?? null,
+        },
+      }),
+    ]);
+  } catch (err) {
+    // The other side already holds this bank transaction (@@unique([accountId, externalId])).
+    if (isUniqueConstraintError(err)) {
+      throw new ConflictError('the other side already has this bank transaction');
+    }
+    throw err;
+  }
+  if (prior.externalId) {
+    await recordImportRoute(rentalAccountId, prior.externalId, targetAccountId, 'user');
+  }
+  const detail = { from: accountId, to: targetAccountId, movedTo };
+  await writeAudit(accountId, {
+    actor,
+    action: 'transaction.moved_out',
+    entityType: 'transaction',
+    entityId: id,
+    detail,
+  });
+  await writeAudit(targetAccountId, {
+    actor,
+    action: 'transaction.moved_in',
+    entityType: 'transaction',
+    entityId: id,
+    detail,
+  });
+  return { transactionId: id, movedTo };
+}
+
 // ── review queue / confirm ───────────────────────────────────────────────────
 
 const DEFAULT_REVIEW_LIMIT = 20;
@@ -1960,6 +2053,43 @@ async function createBankTransaction(
   return 'imported';
 }
 
+/**
+ * Home mode (PLAN-MYHOME §5a): where the bank connection's rows live. A synced
+ * row can sit on the rental account or its home space, so every lookup by
+ * externalId checks both — that keeps a row from being imported on both sides
+ * when an account's side changes or a row was moved.
+ */
+interface SyncScope {
+  rentalAccountId: string;
+  homeSpaceId: string | null;
+  integrationId: string | null;
+}
+
+function findSyncedRow(scope: SyncScope, externalId: string) {
+  const accountIds = scope.homeSpaceId
+    ? [scope.rentalAccountId, scope.homeSpaceId]
+    : [scope.rentalAccountId];
+  return prisma.transaction.findFirst({ where: { accountId: { in: accountIds }, externalId } });
+}
+
+/** Import a new bank row on the side it routes to, and record the route. */
+async function importRouted(
+  scope: SyncScope,
+  t: PlaidBankTransaction,
+): Promise<'imported' | 'skipped'> {
+  const target = await resolveImportTarget(
+    scope.rentalAccountId,
+    scope.homeSpaceId,
+    scope.integrationId,
+    t,
+  );
+  const outcome = await createBankTransaction(target, t);
+  if (outcome === 'imported') {
+    await recordImportRoute(scope.rentalAccountId, t.externalId, target, 'rule');
+  }
+  return outcome;
+}
+
 interface BankSyncBatch {
   added: PlaidBankTransaction[];
   modified: PlaidBankTransaction[];
@@ -1972,23 +2102,25 @@ interface BankSyncBatch {
  * (`plaid_modified`, `stripe_fc_removed`, …).
  */
 async function applySyncBatch(
-  accountId: string,
+  scope: SyncScope,
   provider: 'plaid' | 'stripe_fc',
   { added, modified, removed }: BankSyncBatch,
   counts: ImportTransactionsResponse,
 ): Promise<void> {
   for (const t of added) {
-    counts[await createBankTransaction(accountId, t)] += 1;
+    if (await findSyncedRow(scope, t.externalId)) {
+      counts.skipped += 1;
+      continue;
+    }
+    counts[await importRouted(scope, t)] += 1;
   }
 
   for (const t of modified) {
-    const existing = await prisma.transaction.findFirst({
-      where: { accountId, externalId: t.externalId },
-    });
+    const existing = await findSyncedRow(scope, t.externalId);
     if (!existing) {
       // Plaid delivers `modified` as full replacements, so an id we've never
       // stored imports as new.
-      counts[await createBankTransaction(accountId, t)] += 1;
+      counts[await importRouted(scope, t)] += 1;
       continue;
     }
     // Only machine-owned rows are machine-mutable: once the user confirms (or
@@ -1998,7 +2130,7 @@ async function applySyncBatch(
     // a bank restatement after confirm otherwise left stale P&L with no notice).
     if (existing.status !== 'pending_review') {
       await recordSyncDiscrepancy(
-        accountId,
+        existing.accountId,
         provider,
         'modified',
         t.externalId,
@@ -2014,7 +2146,7 @@ async function applySyncBatch(
       );
       continue;
     }
-    const suggestion = await suggestCategory(accountId, {
+    const suggestion = await suggestCategory(existing.accountId, {
       type: t.type,
       description: t.description,
       vendor: t.vendor,
@@ -2027,14 +2159,14 @@ async function applySyncBatch(
         type: t.type,
         description: t.description,
         vendor: t.vendor,
-        contractorId: await matchContractorId(accountId, t.vendor),
+        contractorId: await matchContractorId(existing.accountId, t.vendor),
         // Keep an existing link rather than re-deriving it: a user who already
         // entered a breakdown has `principalCents` depending on `mortgageId`,
         // and a lender rename (or a second mortgage making the name ambiguous)
         // would otherwise null the link out from under it.
         mortgageId:
           existing.mortgageId ??
-          (t.type === 'expense' ? await matchMortgageId(accountId, t.vendor) : null),
+          (t.type === 'expense' ? await matchMortgageId(existing.accountId, t.vendor) : null),
         // This path rewrites amount and type behind the breakdown validator, so
         // it has to keep the invariant itself. A restatement the stored
         // principal no longer fits (the bank says $2,200 against an $800/$2,400
@@ -2053,7 +2185,7 @@ async function applySyncBatch(
         aiConfidence: suggestion?.confidence ?? null,
       },
     });
-    await writeAudit(accountId, {
+    await writeAudit(existing.accountId, {
       actor: 'system',
       action: 'transaction.updated',
       entityType: 'transaction',
@@ -2064,18 +2196,18 @@ async function applySyncBatch(
   }
 
   for (const externalId of removed) {
-    const existing = await prisma.transaction.findFirst({ where: { accountId, externalId } });
+    const existing = await findSyncedRow(scope, externalId);
     // Never stored this id (or already gone) — nothing to delete or flag.
     if (!existing) continue;
     // Same ownership rule as `modified`: a confirmed/dismissed row is the
     // user's vouched ledger — don't delete it silently; flag the bank's void
     // as a pending discrepancy instead.
     if (existing.status !== 'pending_review') {
-      await recordSyncDiscrepancy(accountId, provider, 'removed', externalId, existing.id, null, counts);
+      await recordSyncDiscrepancy(existing.accountId, provider, 'removed', externalId, existing.id, null, counts);
       continue;
     }
     await prisma.transaction.delete({ where: { id: existing.id } });
-    await writeAudit(accountId, {
+    await writeAudit(existing.accountId, {
       actor: 'system',
       action: 'transaction.deleted',
       entityType: 'transaction',
@@ -2352,12 +2484,19 @@ async function syncPlaidFeed(
   const adapter = createPlaidAdapter();
   const accessToken = plaidState?.accessToken ?? 'mock-access-token';
   const cursor = plaidState?.cursor ?? null;
-  const { added, modified, removed, nextCursor } = await adapter.syncTransactions(
+  const { added, modified, removed, accounts, nextCursor } = await adapter.syncTransactions(
     accessToken,
     cursor,
   );
 
-  await applySyncBatch(accountId, 'plaid', { added, modified, removed }, counts);
+  const scope: SyncScope = {
+    rentalAccountId: accountId,
+    homeSpaceId: await homeSpaceIdOf(accountId),
+    integrationId: plaidState?.integrationId ?? null,
+  };
+  if (plaidState) await recordSeenBankAccounts(plaidState.integrationId, accounts);
+
+  await applySyncBatch(scope, 'plaid', { added, modified, removed }, counts);
 
   if (plaidState) {
     await persistPlaidCursor(
@@ -2388,7 +2527,17 @@ async function syncStripeFcFeed(
     state.config.cursors ?? {},
   );
 
-  await applySyncBatch(accountId, 'stripe_fc', { added, modified, removed }, counts);
+  const scope: SyncScope = {
+    rentalAccountId: accountId,
+    homeSpaceId: await homeSpaceIdOf(accountId),
+    integrationId: state.integrationId,
+  };
+  await recordSeenBankAccounts(
+    state.integrationId,
+    state.config.accounts.map((a) => ({ id: a.id, name: a.institutionName, mask: a.last4 })),
+  );
+
+  await applySyncBatch(scope, 'stripe_fc', { added, modified, removed }, counts);
 
   await persistStripeFcCursors(state.integrationId, state.config, nextCursors);
   // A successful sync also clears any recorded sync-failure health (WS5).
@@ -2398,7 +2547,12 @@ async function syncStripeFcFeed(
   });
 }
 
-export async function importFromBank(accountId: string): Promise<ImportTransactionsResponse> {
+export async function importFromBank(requestAccountId: string): Promise<ImportTransactionsResponse> {
+  // Home mode: the connection lives on the rental account, so an import asked
+  // for from the Home side syncs the rental account's feeds (routing sends each
+  // row to its side).
+  const accountId = await rentalAccountIdOf(requestAccountId);
+
   const realPlaid = isRealPlaidConfigured();
   const realStripeFc = isRealStripeFcConfigured();
   const anyReal = realPlaid || realStripeFc;

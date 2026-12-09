@@ -5,6 +5,7 @@
 // pause/resume path is exercised exactly like the real provider.
 import {
   formatUsdWhole,
+  type HomeSummary,
   type DashboardKpisResponse,
   type IncomeExpenseSeriesResponse,
   type PropertyDetailResponse,
@@ -447,6 +448,64 @@ const fallbackScript: MockScript = {
     () => [stopEndTurn],
   ],
 };
+
+// ── Home side (PLAN-MYHOME §5a): the house the user lives in ─────────────────
+
+function homeLabel(s: HomeSummary): string {
+  return s.profile ? (s.profile.nickname ?? s.profile.addressLine1) : 'your home';
+}
+
+const homeEquityScript: MockScript = {
+  pattern: /equity|worth|value|mortgage|owe/i,
+  steps: [
+    () => [toolUse('toolu_mock_home_equity', 'get_home_summary', {}), stopToolUse],
+    (ctx) => {
+      const s = ctx.result('get_home_summary') as HomeSummary;
+      if (!s.profile) {
+        return [...textDeltas('Add your home on the My home page and I can track its value and equity.'), stopEndTurn];
+      }
+      const value =
+        s.valueCents === null
+          ? 'no value on file yet'
+          : `a value of ${formatUsdWhole(s.valueCents)} (${s.valueSource === 'valuation' ? 'your latest valuation' : 'the purchase price'})`;
+      const equity =
+        s.equityCents === null
+          ? 'Add a value to see your equity.'
+          : `That leaves ${formatUsdWhole(s.equityCents)} in equity.`;
+      return [
+        ...textDeltas(
+          `${homeLabel(s)} has ${value} and ${formatUsdWhole(s.mortgageBalanceCents)} left on the mortgage. ${equity}`,
+        ),
+        stopEndTurn,
+      ];
+    },
+    () => [stopEndTurn],
+  ],
+};
+
+const homeFallbackScript: MockScript = {
+  pattern: /.*/,
+  steps: [
+    () => [toolUse('toolu_mock_home_summary', 'get_home_summary', {}), stopToolUse],
+    (ctx) => {
+      const s = ctx.result('get_home_summary') as HomeSummary;
+      const review =
+        s.pendingReviewCount === 1
+          ? '1 transaction is waiting for review.'
+          : `${s.pendingReviewCount} transactions are waiting for review.`;
+      return [
+        ...textDeltas(
+          `Here's ${homeLabel(s)} at a glance: ${review} Ask me about your equity or what you owe on the mortgage.`,
+        ),
+        stopEndTurn,
+      ];
+    },
+    () => [stopEndTurn],
+  ],
+};
+
+/** The Home side's scripts — chosen when the turn's tool list has get_home_summary. */
+export const MOCK_HOME_SCRIPTS: MockScript[] = [homeEquityScript, homeFallbackScript];
 
 /** Ordered — first pattern match wins; the last entry always matches. */
 export const MOCK_SCRIPTS: MockScript[] = [

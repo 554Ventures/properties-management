@@ -5,7 +5,7 @@
 // which is what survives a pause (providerStateJson) and a server restart.
 import type { MessageParam } from '@anthropic-ai/sdk/resources/messages/messages';
 import type { AiClient, AiStreamParams, ProviderEvent } from './client';
-import { MOCK_SCRIPTS, type MockAnswer, type MockStepContext } from './mock-scripts';
+import { MOCK_HOME_SCRIPTS, MOCK_SCRIPTS, type MockAnswer, type MockStepContext } from './mock-scripts';
 
 const DELTA_DELAY_MS = 4;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -81,8 +81,13 @@ function analyze(messages: MessageParam[]): Transcript {
 export class MockAiClient implements AiClient {
   async *stream(params: AiStreamParams): AsyncIterable<ProviderEvent> {
     const { userText, stepIndex, resultByName, answer } = analyze(params.messages);
-    // The last script matches everything, so `find` always succeeds.
-    const script = MOCK_SCRIPTS.find((s) => s.pattern.test(userText))!;
+    // The Home side's tool list carries get_home_summary (PLAN-MYHOME §5a);
+    // that's how the stateless mock knows which side it is talking to. The last
+    // script of each list matches everything, so `find` always succeeds.
+    const scripts = params.tools.some((t) => t.name === 'get_home_summary')
+      ? MOCK_HOME_SCRIPTS
+      : MOCK_SCRIPTS;
+    const script = scripts.find((s) => s.pattern.test(userText))!;
     const step = script.steps[Math.min(stepIndex, script.steps.length - 1)]!;
     const ctx: MockStepContext = {
       userText,

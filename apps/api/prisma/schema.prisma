@@ -84,6 +84,7 @@ model Account {
   onboarding             OnboardingState?
   vendorCategoryMemories VendorCategoryMemory[]
   bankSyncDiscrepancies  BankSyncDiscrepancy[]
+  bankImportRoutes       BankImportRoute[]
 }
 
 // Getting-started checklist state (one row per account, created lazily on the
@@ -737,9 +738,47 @@ model Integration {
   syncFailureCount Int       @default(0)
   createdAt        DateTime  @default(now())
 
-  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account       Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  bankAccounts  BankAccountRoute[]
 
   @@index([accountId])
+}
+
+// One bank account under a connection (PLAN-MYHOME §5a) and which side its
+// imports land on. Rows appear as a sync sees each account (default 'rental',
+// so nothing changes until the owner picks). The connection itself always
+// lives on the rental (parent) account.
+model BankAccountRoute {
+  id            String   @id @default(cuid())
+  integrationId String
+  bankAccountId String // provider account id: Plaid account_id / Stripe fca_…
+  name          String
+  mask          String?
+  side          String   @default("rental") // BankAccountSide (@hearth/shared): rental | home | shared
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@unique([integrationId, bankAccountId])
+}
+
+// Where each bank transaction went (PLAN-MYHOME §5a): the single dedup
+// authority across the two sides. Import checks it before inserting, so a row
+// is never imported on both sides, and a move or a re-sync can't duplicate it.
+// Written only once a home space exists; with none, imports behave as before.
+model BankImportRoute {
+  id                String   @id @default(cuid())
+  parentAccountId   String // the rental account that owns the connection
+  externalId        String // provider transaction id (matches Transaction.externalId)
+  routedToAccountId String // the rental account itself or its home space
+  routedBy          String // 'rule' (account side at import) | 'user' (a move)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  parentAccount Account @relation(fields: [parentAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([parentAccountId, externalId])
 }
 
 // A device registered for push notifications (Phase 2 iOS shell). Account is

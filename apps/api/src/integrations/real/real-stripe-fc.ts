@@ -19,6 +19,7 @@ function toBankTransaction(t: Stripe.FinancialConnections.Transaction): PlaidBan
   // account — the OPPOSITE sign convention of Plaid (see real-plaid.ts).
   return {
     externalId: t.id,
+    bankAccountId: t.account,
     date: new Date(t.transacted_at * 1000),
     description: t.description,
     vendor: null, // FC has no merchant enrichment; description is all we get

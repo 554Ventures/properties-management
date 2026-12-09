@@ -10,7 +10,7 @@ import { buildApp } from '../app';
 import { prisma } from '../lib/prisma';
 import { resetAuthServiceCache } from '../services/auth.service';
 import { resetAuthCache } from '../plugins/auth';
-import { deniedTools } from '../ai/tools';
+import { deniedTools, HOME_ONLY_TOOLS } from '../ai/tools';
 import { hardDeleteAccount } from '../services/account.service';
 import { runDailyJobs } from '../services/jobs.service';
 import { DEMO_EMAIL, DEMO_HOME_ADDRESS, SEED_PROPERTIES } from '../../prisma/seed-constants';
@@ -187,13 +187,13 @@ describe('demo mode', () => {
     expect(restore.statusCode).toBe(200);
   });
 
-  it('denies the rental-only tools in home mode and nothing in rental mode', () => {
+  it('denies the rental-only tools in home mode and only the home-only ones in rental mode', () => {
     const homeDenied = deniedTools('owner', [], 'home');
     expect(homeDenied.has('list_tenants')).toBe(true);
     expect(homeDenied.has('record_rent_payment')).toBe(true);
     expect(homeDenied.has('list_transactions')).toBe(false);
 
-    expect(deniedTools('owner', [], 'rental').size).toBe(0);
+    expect([...deniedTools('owner', [], 'rental')]).toEqual([...HOME_ONLY_TOOLS]);
   });
 
   it('the scheduler writes no reports for a home space', async () => {

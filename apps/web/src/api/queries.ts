@@ -14,6 +14,9 @@ import type {
   AddLeaseTenantInput,
   ApplyLateFeeInput,
   AttributeRentDepositInput,
+  BankAccount,
+  BankAccountList,
+  BankAccountSide,
   BankDiscrepancyListResponse,
   BankDiscrepancyResolution,
   Category,
@@ -66,6 +69,7 @@ import type {
   Mortgage,
   CreateMortgageInput,
   UpdateMortgageInput,
+  MoveTransactionResponse,
   NotificationPrefs,
   OnboardingState,
   OpenRentChargesResponse,
@@ -770,6 +774,15 @@ export function useDismissTransaction() {
   });
 }
 
+/** Move a row to the other side — Rental ↔ Home (PLAN-MYHOME §5). Owner only. */
+export function useMoveTransaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<MoveTransactionResponse>(`/transactions/${id}/move`, {}),
+    onSuccess: () => invalidateFinancials(qc),
+  });
+}
+
 /** Bulk-confirm the filtered queue (AI suggestions only; rent matches skipped). */
 export function useConfirmAllReview() {
   const qc = useQueryClient();
@@ -833,6 +846,8 @@ export function useImportTransactions() {
       // integration's lastSyncedAt.
       invalidateFinancials(qc);
       void qc.invalidateQueries({ queryKey: ['integrations'] });
+      // A sync records the bank accounts it saw (Settings → Bank, PLAN-MYHOME §5a).
+      void qc.invalidateQueries({ queryKey: ['bank-accounts'] });
     },
   });
 }
@@ -1510,5 +1525,24 @@ export function useHomeSummary() {
     queryKey: ['home-summary'],
     queryFn: () => api.get<HomeSummary>('/home/summary'),
     staleTime: STALE_SHORT,
+  });
+}
+
+/** Settings → Bank (PLAN-MYHOME §5a): the owner's bank accounts and their sides. */
+export function useBankAccounts(enabled = true) {
+  return useQuery({
+    queryKey: ['bank-accounts'],
+    queryFn: () => api.get<BankAccountList>('/bank-accounts'),
+    staleTime: STALE_SHORT,
+    enabled,
+  });
+}
+
+export function useSetBankAccountSide() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, side }: { id: string; side: BankAccountSide }) =>
+      api.put<BankAccount>(`/bank-accounts/${id}`, { side }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['bank-accounts'] }),
   });
 }
