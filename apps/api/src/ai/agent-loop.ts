@@ -30,6 +30,7 @@ import {
   anthropicToolDefs,
   findRenderTool,
   findServiceTool,
+  HOME_ONLY_TOOLS,
   RENTAL_ONLY_TOOLS,
 } from './tools';
 
@@ -292,6 +293,8 @@ async function runLoop(params: LoopParams): Promise<void> {
           content:
             params.accountMode === 'home' && RENTAL_ONLY_TOOLS.has(tool.name)
               ? `${tu.name} isn't available on the Home side of this account.`
+              : params.accountMode !== 'home' && HOME_ONLY_TOOLS.has(tool.name)
+                ? `${tu.name} is only available on the Home side of this account.`
               : `You don't have permission to run ${tu.name} on this account. Ask the account owner to grant it.`,
           is_error: true,
         });

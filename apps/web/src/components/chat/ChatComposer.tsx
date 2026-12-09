@@ -6,6 +6,7 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { ASSISTANT_NAME } from '@hearth/shared';
 import { useChat } from '../../state/chat';
+import { useAccountMode } from '../../state/accountMode';
 import { Button } from '../ui/Button';
 import { IconArrowUpRight } from '../ui/icons';
 
@@ -17,10 +18,14 @@ const SUGGESTED_PROMPTS = [
   'What needs maintenance?',
 ];
 
+/** Home side (PLAN-MYHOME §5a) — kept in sync with MOCK_HOME_SCRIPTS. */
+const HOME_SUGGESTED_PROMPTS = ["What's my home equity?", 'How much do I owe on the mortgage?', "What's waiting for review?"];
+
 export function ChatComposer() {
   const { send, status, messages } = useChat();
   const [text, setText] = useState('');
   const hintId = useId();
+  const mode = useAccountMode();
 
   const awaiting = status === 'awaiting_input';
   const disabled = status === 'streaming' || awaiting;
@@ -43,7 +48,7 @@ export function ChatComposer() {
     <div className="border-t border-border px-4 py-3">
       {messages.length === 0 && status === 'idle' && (
         <div className="mb-3 flex flex-wrap gap-2">
-          {SUGGESTED_PROMPTS.map((prompt) => (
+          {(mode === 'home' ? HOME_SUGGESTED_PROMPTS : SUGGESTED_PROMPTS).map((prompt) => (
             <button
               key={prompt}
               type="button"

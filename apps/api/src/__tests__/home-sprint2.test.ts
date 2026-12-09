@@ -11,7 +11,7 @@ import {
 } from '@hearth/shared';
 import { buildApp } from '../app';
 import { prisma } from '../lib/prisma';
-import { anthropicToolDefs, RENTAL_ONLY_TOOLS } from '../ai/tools';
+import { anthropicToolDefs, HOME_ONLY_TOOLS, RENTAL_ONLY_TOOLS } from '../ai/tools';
 import { buildSystemPrompt } from '../ai/prompts';
 import { suggestCategory } from '../services/transaction.service';
 import {
@@ -125,7 +125,8 @@ describe('Home assistant', () => {
       expect(rental).toContain(name);
       expect(home).not.toContain(name);
     }
-    expect(home.length).toBe(rental.length - RENTAL_ONLY_TOOLS.size);
+    // Home swaps the Rental-only set for its own Home-only tools (Sprint 3).
+    expect(home.length).toBe(rental.length - RENTAL_ONLY_TOOLS.size + HOME_ONLY_TOOLS.size);
   });
 
   it('tells the model a Home space is not a rental, without touching the cached block', () => {

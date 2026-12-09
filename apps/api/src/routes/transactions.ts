@@ -8,7 +8,7 @@ import {
 } from '@hearth/shared';
 import type { FastifyInstance } from 'fastify';
 import { isReceiptImageMimetype, RECEIPT_IMAGE_MIMETYPES, type ReceiptImageMimetype } from '../ai/receipt';
-import { requirePermission } from '../lib/authz';
+import { requireOwner, requirePermission } from '../lib/authz';
 import { BadRequestError } from '../lib/errors';
 import { UnverifiableFileTypeError, verifyFileContentType } from '../lib/file-sniff';
 import { coerceBooleans, coerceNumbers, parseBody, parseQuery } from '../plugins/zod-validation';
@@ -128,6 +128,14 @@ export async function transactionsRoutes(app: FastifyInstance): Promise<void> {
     await transactionService.remove(req.accountId, req.params.id);
     return reply.code(204).send();
   });
+
+  // Home mode (PLAN-MYHOME §5): move a misrouted row to the other side. Owner
+  // only — the Home side is the owner's personal finances.
+  app.post<{ Params: { id: string } }>(
+    '/transactions/:id/move',
+    { preHandler: requireOwner() },
+    async (req) => transactionService.moveToOtherSide(req.accountId, req.params.id),
+  );
 
   app.post<{ Params: { id: string } }>('/transactions/:id/confirm', needsMoney, async (req) => {
     const input = parseBody(ConfirmTransactionInputSchema, req.body);

@@ -2,7 +2,7 @@
 // integrations/factory.ts only when PLAID_CLIENT_ID/PLAID_SECRET/
 // INTEGRATION_ENCRYPTION_KEY are all set.
 import { Configuration, CountryCode, PlaidApi, PlaidEnvironments, Products } from 'plaid';
-import type { PlaidAdapter, PlaidBankTransaction } from '../types';
+import type { BankAccountSummary, PlaidAdapter, PlaidBankTransaction } from '../types';
 
 function plaidError(err: unknown): unknown {
   // Never log the full Axios error — it echoes the request headers, which
@@ -16,6 +16,7 @@ function plaidError(err: unknown): unknown {
 
 function toBankTransaction(t: {
   transaction_id: string;
+  account_id: string;
   date: string;
   name: string;
   merchant_name?: string | null;
@@ -25,6 +26,7 @@ function toBankTransaction(t: {
   // money left the account (expense), negative means money came in (income).
   return {
     externalId: t.transaction_id,
+    bankAccountId: t.account_id,
     date: new Date(t.date),
     description: t.name,
     vendor: t.merchant_name ?? null,
@@ -69,6 +71,7 @@ export function createRealPlaidAdapter(): PlaidAdapter {
       const added: PlaidBankTransaction[] = [];
       const modified: PlaidBankTransaction[] = [];
       const removed: string[] = [];
+      const accounts = new Map<string, BankAccountSummary>();
       let nextCursor = cursor ?? undefined;
       let hasMore = true;
       while (hasMore) {
@@ -79,10 +82,19 @@ export function createRealPlaidAdapter(): PlaidAdapter {
         added.push(...res.data.added.map(toBankTransaction));
         modified.push(...res.data.modified.map(toBankTransaction));
         removed.push(...res.data.removed.map((r) => r.transaction_id));
+        for (const a of res.data.accounts ?? []) {
+          accounts.set(a.account_id, { id: a.account_id, name: a.name, mask: a.mask ?? null });
+        }
         nextCursor = res.data.next_cursor;
         hasMore = res.data.has_more;
       }
-      return { added, modified, removed, nextCursor: nextCursor ?? '' };
+      return {
+        added,
+        modified,
+        removed,
+        nextCursor: nextCursor ?? '',
+        accounts: [...accounts.values()],
+      };
     },
 
     async removeItem(accessToken) {

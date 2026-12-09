@@ -16,10 +16,20 @@ import type { PlaidAdapter, PlaidBankTransaction } from '../types';
 
 const MOCK_PUBLIC_TOKEN = 'mock-public-token';
 
+// Two demo accounts so Home-mode routing (PLAN-MYHOME §5a) has something
+// to route: everyday spending on checking, the electric bill on a card.
+export const MOCK_PLAID_CHECKING_ID = 'mock_acct_checking';
+export const MOCK_PLAID_CARD_ID = 'mock_acct_card';
+const MOCK_ACCOUNTS = [
+  { id: MOCK_PLAID_CHECKING_ID, name: 'Demo Checking', mask: '0000' },
+  { id: MOCK_PLAID_CARD_ID, name: 'Demo Visa', mask: '9876' },
+];
+
 function initialBatch(now: Date): PlaidBankTransaction[] {
   return [
     {
       externalId: 'plaid_mock_1',
+      bankAccountId: MOCK_PLAID_CHECKING_ID,
       date: addDays(now, -1),
       description: 'SHERWIN WILLIAMS #7012',
       vendor: 'Sherwin-Williams',
@@ -28,6 +38,7 @@ function initialBatch(now: Date): PlaidBankTransaction[] {
     },
     {
       externalId: 'plaid_mock_2',
+      bankAccountId: MOCK_PLAID_CARD_ID,
       date: addDays(now, -2),
       description: 'CITY OF SPRINGFIELD ELECTRIC',
       vendor: 'City of Springfield',
@@ -36,6 +47,7 @@ function initialBatch(now: Date): PlaidBankTransaction[] {
     },
     {
       externalId: 'plaid_mock_3',
+      bankAccountId: MOCK_PLAID_CHECKING_ID,
       date: addDays(now, -3),
       description: 'LOWES #00907',
       vendor: "Lowe's",
@@ -48,6 +60,7 @@ function initialBatch(now: Date): PlaidBankTransaction[] {
       // current-month RentPayment is late, so this deposit suggests as
       // "T. Okafor's rent".
       externalId: 'plaid_mock_4',
+      bankAccountId: MOCK_PLAID_CHECKING_ID,
       date: addDays(now, -1),
       description: 'ACH CREDIT — RENT T OKAFOR',
       vendor: 'ACH transfer',
@@ -72,7 +85,13 @@ export const mockPlaid: PlaidAdapter = {
   async syncTransactions(_accessToken, cursor) {
     const now = new Date();
     if (cursor == null) {
-      return { added: initialBatch(now), modified: [], removed: [], nextCursor: 'mock_cursor_1' };
+      return {
+        added: initialBatch(now),
+        modified: [],
+        removed: [],
+        nextCursor: 'mock_cursor_1',
+        accounts: MOCK_ACCOUNTS,
+      };
     }
     if (cursor === 'mock_cursor_1') {
       return {
@@ -81,6 +100,7 @@ export const mockPlaid: PlaidAdapter = {
           {
             // The pending Sherwin-Williams charge posts with a settled amount.
             externalId: 'plaid_mock_1',
+            bankAccountId: MOCK_PLAID_CHECKING_ID,
             date: addDays(now, -1),
             description: 'SHERWIN WILLIAMS #7012 — POSTED',
             vendor: 'Sherwin-Williams',
@@ -90,9 +110,16 @@ export const mockPlaid: PlaidAdapter = {
         ],
         removed: ['plaid_mock_3'], // Lowe's pending auth voided by the bank
         nextCursor: 'mock_cursor_2',
+        accounts: MOCK_ACCOUNTS,
       };
     }
-    return { added: [], modified: [], removed: [], nextCursor: cursor };
+    return {
+      added: [],
+      modified: [],
+      removed: [],
+      nextCursor: cursor,
+      accounts: MOCK_ACCOUNTS,
+    };
   },
 
   async removeItem(_accessToken) {

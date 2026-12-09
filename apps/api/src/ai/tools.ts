@@ -58,6 +58,7 @@ import * as categoryService from '../services/category.service';
 import * as contractorService from '../services/contractor.service';
 import * as dashboardService from '../services/dashboard.service';
 import * as documentService from '../services/document.service';
+import * as homeService from '../services/home.service';
 import * as insightService from '../services/insight.service';
 import * as leaseService from '../services/lease.service';
 import * as mortgageService from '../services/mortgage.service';
@@ -825,6 +826,14 @@ export const serviceTools: ServiceToolDef[] = [
       return workOrderService.update(accountId, workOrderId, patch, actor);
     },
   },
+  {
+    name: 'get_home_summary',
+    description:
+      'Home side only: the house the user lives in — address, current value (latest owner valuation, else the purchase price), mortgage balance, equity, and how many transactions wait for review. All money in integer cents.',
+    inputSchema: NoInputSchema,
+    write: false,
+    execute: (accountId) => homeService.getSummary(accountId),
+  },
 ];
 
 // ── render tools (loop-handled; input IS the shared block schema) ─────────────
@@ -975,8 +984,13 @@ export const RENTAL_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'send_rent_reminders',
 ]);
 
+/** Tools that only make sense on the Home side — the mirror of RENTAL_ONLY_TOOLS.
+ *  Left out of the Rental tool list so it stays byte-identical. */
+export const HOME_ONLY_TOOLS: ReadonlySet<string> = new Set(['get_home_summary']);
+
 /** Every tool this caller may not run: the member's missing write grants, plus
- *  the Rental-only set in Home mode. What chat and MCP both pass as `deniedTools`. */
+ *  the other side's tools (Rental-only in Home mode, Home-only in Rental mode).
+ *  What chat and MCP both pass as `deniedTools`. */
 export function deniedTools(
   role: UserRole,
   permissions: MemberPermission[],
@@ -984,6 +998,7 @@ export function deniedTools(
 ): Set<string> {
   const denied = deniedWriteTools(role, permissions);
   if (mode === 'home') for (const name of RENTAL_ONLY_TOOLS) denied.add(name);
+  if (mode === 'rental') for (const name of HOME_ONLY_TOOLS) denied.add(name);
   return denied;
 }
 
@@ -996,7 +1011,7 @@ export function findRenderTool(name: string): RenderToolDef | undefined {
  *  never sees what it couldn't run; Rental stays byte-identical. */
 export function anthropicToolDefs(mode: AccountMode = 'rental'): Tool[] {
   return [...serviceTools, ...renderTools]
-    .filter((t) => mode === 'rental' || !RENTAL_ONLY_TOOLS.has(t.name))
+    .filter((t) => (mode === 'rental' ? !HOME_ONLY_TOOLS.has(t.name) : !RENTAL_ONLY_TOOLS.has(t.name)))
     .map((t) => ({
       name: t.name,
       description: t.description,

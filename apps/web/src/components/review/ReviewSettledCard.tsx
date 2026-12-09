@@ -14,7 +14,7 @@ import { Card } from '../ui/Card';
 import { StatusBadge } from '../ui/StatusBadge';
 import { ReviewRowAmount, ReviewRowIdentity } from './ReviewRowIdentity';
 
-export type SettledOutcome = 'confirmed' | 'dismissed';
+export type SettledOutcome = 'confirmed' | 'dismissed' | 'moved';
 
 export function ReviewSettledCard({
   item,

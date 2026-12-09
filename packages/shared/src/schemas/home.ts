@@ -66,3 +66,41 @@ export const HomeSummarySchema = z.object({
   pendingReviewCount: z.number().int(),
 });
 export type HomeSummary = z.infer<typeof HomeSummarySchema>;
+
+// ── Bank routing (PLAN-MYHOME §5a) ───────────────────────────────────────────
+
+/** Which side a bank account's imports land on. Default 'rental'. */
+export const BankAccountSideSchema = z.enum(['rental', 'home', 'shared']);
+export type BankAccountSide = z.infer<typeof BankAccountSideSchema>;
+
+/** One account under a bank connection (Checking ••1234, Visa ••9876). */
+export const BankAccountSchema = z.object({
+  id: z.string(),
+  integrationId: z.string(),
+  /** Provider's account id (Plaid account_id / Stripe fca_…). */
+  bankAccountId: z.string(),
+  name: z.string(),
+  mask: z.string().nullable(),
+  side: BankAccountSideSchema,
+});
+export type BankAccount = z.infer<typeof BankAccountSchema>;
+
+/** GET /bank-accounts (owner-only; same list from either side). */
+export const BankAccountListSchema = z.object({
+  bankAccounts: z.array(BankAccountSchema),
+  /** False until a home space exists — the side picker is hidden then. */
+  homeSpaceExists: z.boolean(),
+});
+export type BankAccountList = z.infer<typeof BankAccountListSchema>;
+
+/** PUT /bank-accounts/:id — applies to new imports only. */
+export const UpdateBankAccountSideInputSchema = z.object({ side: BankAccountSideSchema });
+export type UpdateBankAccountSideInput = z.infer<typeof UpdateBankAccountSideInputSchema>;
+
+/** POST /transactions/:id/move — move a misrouted row to the other side. */
+export const MoveTransactionResponseSchema = z.object({
+  transactionId: z.string(),
+  /** 'rental' | 'home' — where the row is now. */
+  movedTo: z.enum(['rental', 'home']),
+});
+export type MoveTransactionResponse = z.infer<typeof MoveTransactionResponseSchema>;

@@ -4,11 +4,20 @@ import type { EsignStatus, TransactionType } from '@hearth/shared';
 
 export interface PlaidBankTransaction {
   externalId: string;
+  /** Provider bank-account id (Plaid account_id / Stripe fca_…); null when unknown. */
+  bankAccountId: string | null;
   date: Date;
   description: string;
   vendor: string | null;
   amountCents: number;
   type: TransactionType;
+}
+
+/** One bank account under a connection, as the provider reports it. */
+export interface BankAccountSummary {
+  id: string;
+  name: string;
+  mask: string | null;
 }
 
 export interface PlaidSyncResult {
@@ -18,6 +27,8 @@ export interface PlaidSyncResult {
   /** Plaid transaction_ids whose transactions no longer exist bank-side. */
   removed: string[];
   nextCursor: string;
+  /** Accounts under the item, as /transactions/sync reports them. */
+  accounts: BankAccountSummary[];
 }
 
 export interface PlaidAdapter {

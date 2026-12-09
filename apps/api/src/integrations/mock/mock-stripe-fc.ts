@@ -20,6 +20,7 @@ function initialBatch(now: Date): PlaidBankTransaction[] {
   return [
     {
       externalId: 'stripe_fc_mock_1',
+      bankAccountId: MOCK_FC_ACCOUNT_ID,
       date: addDays(now, -1),
       description: 'HOME DEPOT #4521',
       vendor: 'Home Depot',
@@ -28,6 +29,7 @@ function initialBatch(now: Date): PlaidBankTransaction[] {
     },
     {
       externalId: 'stripe_fc_mock_2',
+      bankAccountId: MOCK_FC_ACCOUNT_ID,
       date: addDays(now, -2),
       description: 'STATE FARM INSURANCE PREMIUM',
       vendor: 'State Farm',
@@ -36,6 +38,7 @@ function initialBatch(now: Date): PlaidBankTransaction[] {
     },
     {
       externalId: 'stripe_fc_mock_3',
+      bankAccountId: MOCK_FC_ACCOUNT_ID,
       date: addDays(now, -4),
       description: 'INTEREST PAYMENT',
       vendor: null,
@@ -86,6 +89,7 @@ export const mockStripeFc: StripeFcAdapter = {
           {
             // The pending Home Depot charge posts with a settled amount.
             externalId: 'stripe_fc_mock_1',
+            bankAccountId: MOCK_FC_ACCOUNT_ID,
             date: addDays(now, -1),
             description: 'HOME DEPOT #4521 — POSTED',
             vendor: 'Home Depot',
