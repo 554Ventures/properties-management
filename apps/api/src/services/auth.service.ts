@@ -15,6 +15,7 @@ import {
   ALL_MEMBER_PERMISSIONS,
   MemberPermissionSchema,
   SEAT_LIMIT,
+  type AccountMode,
   type MemberPermission,
   type PolicyConsentStatus,
   type UserRole,
@@ -31,16 +32,17 @@ export interface ResolvedIdentity {
   permissions: MemberPermission[];
 }
 
-// sub → identity. Cleared wholesale whenever team membership/permissions change
-// (see invalidateIdentityCache), so a revoked grant or removed member takes
-// effect on the member's next request. Process-local — safe because production
-// runs a single API container (docs/property-app-deployment-plan.md).
-const identityBySub = new Map<string, ResolvedIdentity>();
+// (identity, mode) → identity. Cleared wholesale whenever team membership/
+// permissions change (see invalidateIdentityCache), so a revoked grant or
+// removed member takes effect on the member's next request. Process-local —
+// safe because production runs a single API container
+// (docs/property-app-deployment-plan.md).
+const identityByKey = new Map<string, ResolvedIdentity>();
 
 /** Drop all cached identity→account mappings (called on any team mutation and
  *  by the test suite when the seed re-runs). */
 export function invalidateIdentityCache(): void {
-  identityBySub.clear();
+  identityByKey.clear();
 }
 
 /** Test helper alias — kept for existing callers. */
@@ -93,17 +95,51 @@ async function ensureSystemCategories(tx: Prisma.TransactionClient): Promise<voi
   }
 }
 
+/** The identity's User row in a RENTAL account — at most one per identity in
+ *  v1 (an identity's other User rows live in home spaces). Oldest first, so
+ *  the pick is stable. */
+function findRentalUser(supabaseUserId: string) {
+  return prisma.user.findFirst({
+    where: { supabaseUserId, account: { type: 'rental' } },
+    orderBy: { createdAt: 'asc' },
+  });
+}
+
+/** Resolves the Account this identity acts in. Home mode resolves the rental
+ *  identity first, then the home space linked to it. */
 export async function resolveAccountForIdentity(
   supabaseUserId: string,
   email: string | undefined,
+  mode: AccountMode = 'rental',
 ): Promise<ResolvedIdentity> {
-  const cached = identityBySub.get(supabaseUserId);
+  const key = `${supabaseUserId}|${mode}`;
+  const cached = identityByKey.get(key);
   if (cached) return cached;
 
-  const existing = await prisma.user.findUnique({ where: { supabaseUserId } });
+  if (mode === 'home') {
+    const rental = await resolveAccountForIdentity(supabaseUserId, email, 'rental');
+    const home = await prisma.account.findUnique({
+      where: { parentAccountId: rental.accountId },
+      select: { id: true },
+    });
+    if (!home) {
+      throw new HttpError(404, 'home_space_not_found', 'This account has no Home space yet.');
+    }
+    const homeUser = await prisma.user.findUnique({
+      where: { supabaseUserId_accountId: { supabaseUserId, accountId: home.id } },
+    });
+    if (!homeUser) {
+      throw new HttpError(403, 'forbidden', "You don't have access to this account's Home space.");
+    }
+    const resolved = toResolvedIdentity(homeUser);
+    identityByKey.set(key, resolved);
+    return resolved;
+  }
+
+  const existing = await findRentalUser(supabaseUserId);
   if (existing) {
     const resolved = toResolvedIdentity(existing);
-    identityBySub.set(supabaseUserId, resolved);
+    identityByKey.set(key, resolved);
     return resolved;
   }
 
@@ -171,16 +207,16 @@ export async function resolveAccountForIdentity(
       });
       return toResolvedIdentity(user);
     });
-    identityBySub.set(supabaseUserId, resolved);
+    identityByKey.set(key, resolved);
     return resolved;
   } catch (err) {
-    // P2002 on User.supabaseUserId: a concurrent first request won the race —
-    // re-read and use its mapping.
+    // P2002 on User(supabaseUserId, accountId): a concurrent first request won
+    // the race — re-read and use its mapping.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const raced = await prisma.user.findUnique({ where: { supabaseUserId } });
+      const raced = await findRentalUser(supabaseUserId);
       if (raced) {
         const resolved = toResolvedIdentity(raced);
-        identityBySub.set(supabaseUserId, resolved);
+        identityByKey.set(key, resolved);
         return resolved;
       }
     }

@@ -7,9 +7,17 @@
 //     optionally gated by a static DEV_BEARER_TOKEN. Keeps the offline demo
 //     and the test suite working with no Supabase project.
 // Env is read per request so tests can flip modes without rebuilding the app.
-import { ALL_MEMBER_PERMISSIONS, type MemberPermission, type UserRole } from '@hearth/shared';
+import {
+  ACCOUNT_MODE_HEADER,
+  AccountModeSchema,
+  ALL_MEMBER_PERMISSIONS,
+  type AccountMode,
+  type MemberPermission,
+  type UserRole,
+} from '@hearth/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+import { HttpError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { mcpResourceMetadataUrl } from '../lib/public-url';
 import { resolveAccountForIdentity } from '../services/auth.service';
@@ -18,6 +26,10 @@ import { DEMO_EMAIL } from '../../prisma/seed-constants';
 declare module 'fastify' {
   interface FastifyRequest {
     accountId: string;
+    // Which side of the account this request runs in (docs/PLAN-MYHOME.md §3):
+    // from the X-Account-Mode header, 'rental' when absent. accountId above is
+    // already the home space's id when this is 'home'.
+    accountMode: AccountMode;
     // Set only in Supabase mode (the User row this identity resolved to) —
     // used for per-identity records like policy-consent acceptance. Absent
     // in demo mode, where there is no User row at all.
@@ -31,6 +43,7 @@ declare module 'fastify' {
 }
 
 let cachedAccountId: string | null = null;
+let cachedHomeAccountId: string | null = null;
 
 export async function getDemoAccountId(): Promise<string> {
   if (cachedAccountId) return cachedAccountId;
@@ -42,9 +55,26 @@ export async function getDemoAccountId(): Promise<string> {
   return account.id;
 }
 
+/** Demo mode's home space (the seeded one linked to the demo account), or a
+ *  404 when it hasn't been created. Only a found id is cached. */
+async function getDemoHomeAccountId(): Promise<string> {
+  if (cachedHomeAccountId) return cachedHomeAccountId;
+  const parentAccountId = await getDemoAccountId();
+  const home = await prisma.account.findUnique({
+    where: { parentAccountId },
+    select: { id: true },
+  });
+  if (!home) {
+    throw new HttpError(404, 'home_space_not_found', 'This account has no Home space yet.');
+  }
+  cachedHomeAccountId = home.id;
+  return home.id;
+}
+
 /** Test helper: forget the cached account id (seed re-runs create a new one). */
 export function resetAuthCache(): void {
   cachedAccountId = null;
+  cachedHomeAccountId = null;
 }
 
 function supabaseModeEnabled(): boolean {
@@ -85,6 +115,14 @@ function unauthorized(req: FastifyRequest, reply: FastifyReply, message: string)
   return reply.code(401).send({ error: { code: 'unauthorized', message } });
 }
 
+/** X-Account-Mode → mode. Absent = 'rental' (every pre-Home client); a
+ *  repeated or unknown value is a client bug → null (400). */
+function parseAccountMode(raw: string | string[] | undefined): AccountMode | null {
+  if (raw === undefined) return 'rental';
+  const parsed = AccountModeSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 export function registerAuth(app: FastifyInstance): void {
   app.decorateRequest('accountId', '');
   app.decorateRequest('userId', null);
@@ -93,6 +131,7 @@ export function registerAuth(app: FastifyInstance): void {
   // seed with null and let the onRequest hook assign the real array per request
   // before any handler runs.
   app.decorateRequest('userPermissions', null as unknown as MemberPermission[]);
+  app.decorateRequest('accountMode', 'rental');
   app.addHook('onRequest', async (req, reply) => {
     if (req.url.startsWith('/api/v1/healthz')) return;
     // Internal automation endpoints authenticate with their own shared secret
@@ -100,6 +139,17 @@ export function registerAuth(app: FastifyInstance): void {
     if (req.url.startsWith('/api/v1/internal/')) return;
     // OAuth discovery (routes/well-known.ts) necessarily precedes any token.
     if (req.url.startsWith('/.well-known/oauth-protected-resource')) return;
+
+    const mode = parseAccountMode(req.headers[ACCOUNT_MODE_HEADER]);
+    if (mode === null) {
+      return reply.code(400).send({
+        error: {
+          code: 'invalid_account_mode',
+          message: 'X-Account-Mode must be "rental" or "home".',
+        },
+      });
+    }
+    req.accountMode = mode;
 
     if (supabaseModeEnabled()) {
       const header = req.headers.authorization;
@@ -125,7 +175,7 @@ export function registerAuth(app: FastifyInstance): void {
         return unauthorized(req, reply, 'OAuth client tokens are only accepted on /mcp');
       }
       const email = typeof payload.email === 'string' ? payload.email : undefined;
-      const identity = await resolveAccountForIdentity(payload.sub, email);
+      const identity = await resolveAccountForIdentity(payload.sub, email, mode);
       req.accountId = identity.accountId;
       req.userId = identity.userId;
       req.userRole = identity.role;
@@ -137,7 +187,7 @@ export function registerAuth(app: FastifyInstance): void {
     if (token && req.headers.authorization !== `Bearer ${token}`) {
       return unauthorized(req, reply, 'Missing or invalid bearer token');
     }
-    req.accountId = await getDemoAccountId();
+    req.accountId = mode === 'home' ? await getDemoHomeAccountId() : await getDemoAccountId();
     req.userId = null;
     // Demo mode: no User row → the single operator is an owner with everything.
     req.userRole = 'owner';

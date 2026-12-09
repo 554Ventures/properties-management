@@ -395,3 +395,55 @@ export function expectedInsightDedupeKeys(period: string): {
     renewalWindow: `renewal_window:${period}`,
   };
 }
+
+// ── Home mode (docs/PLAN-MYHOME.md §2) ──────────────────────────────────────
+// The household category set every home space gets at creation, as rows owned
+// by that home space (never system rows, so the rental side's category queries
+// stay exactly as they were). No Schedule E line: none of this is rental
+// income or a rental expense.
+export const HOME_CATEGORIES: Array<{ name: string; type: 'income' | 'expense' }> = [
+  { name: 'Mortgage Payment', type: 'expense' },
+  { name: 'Mortgage Interest', type: 'expense' },
+  { name: 'Property Tax', type: 'expense' },
+  { name: 'Homeowners Insurance', type: 'expense' },
+  { name: 'HOA Dues', type: 'expense' },
+  { name: 'Utilities', type: 'expense' },
+  { name: 'Internet & Phone', type: 'expense' },
+  { name: 'Repairs & Maintenance', type: 'expense' },
+  { name: 'Home Improvements', type: 'expense' },
+  { name: 'Furnishings & Appliances', type: 'expense' },
+  { name: 'Lawn & Garden', type: 'expense' },
+  { name: 'Cleaning', type: 'expense' },
+  { name: 'Security & Services', type: 'expense' },
+  { name: 'Other Home Expense', type: 'expense' },
+  { name: 'Refunds & Rebates', type: 'income' },
+  { name: 'Other Home Income', type: 'income' },
+];
+
+/** Name every new home space starts with (editable later in Settings). */
+export const HOME_SPACE_DEFAULT_NAME = 'My Home';
+
+/** Account.email is unique, so a home space can't reuse its parent's address.
+ *  `.invalid` is reserved and can never collide with a real one. */
+export function homeSpaceEmail(parentAccountId: string): string {
+  return `home+${parentAccountId}@spaces.hearth.invalid`;
+}
+
+// ── demo home space (PLAN-MYHOME sprint 1) ──────────────────────────────────
+// The house the demo landlord lives in: one property, one mortgage, one
+// owner valuation, all on the HOME SPACE's accountId — nothing here touches the
+// rental account, so every rental figure pinned above is unaffected. Records,
+// not money movement: no Transaction rows yet (household bills arrive with the
+// Home dashboard sprint).
+export const DEMO_HOME_ADDRESS = {
+  addressLine1: '27 Birch Lane',
+  city: 'Montclair',
+  state: 'NJ',
+  zip: '07042',
+} as const;
+export const DEMO_HOME_PURCHASE_CENTS = 61_500_000; // $615,000
+export const DEMO_HOME_MORTGAGE_LENDER = 'Northside Home Loans';
+export const DEMO_HOME_MORTGAGE_BALANCE_CENTS = 47_850_000; // $478,500 statement checkpoint
+export const DEMO_HOME_MORTGAGE_ORIGINAL_CENTS = 49_200_000; // $492,000 (80% LTV)
+export const DEMO_HOME_MORTGAGE_RATE_MILLI_PCT = 6125; // 6.125%
+export const DEMO_HOME_VALUATION_CENTS = 64_000_000; // $640,000 owner estimate

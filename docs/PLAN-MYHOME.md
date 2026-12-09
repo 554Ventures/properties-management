@@ -40,13 +40,14 @@ The rest of this plan assumes A.
 | `Account.type String @default("rental")` | Shared enum `AccountType = 'rental' \| 'home'`. Every existing row is `rental`. |
 | `Account.parentAccountId String? @unique` | Set only on home spaces; points at the rental account it belongs to. `@unique` → at most one home per account in v1. Cascade delete with the parent, so account deletion still erases everything. |
 | `User`: drop `supabaseUserId @unique`, add `@@unique([supabaseUserId, accountId])` | The owner gets a second `User` row (role `owner`) in the home space. Two-step migration: add the composite unique, then drop the old one. |
-| `Category.accountType String?` | System categories get a type. Home set: Utilities, Homeowners Insurance, Property Tax, HOA, Repairs, Improvements, Mortgage Interest, Furnishings, Lawn & Garden… with no Schedule E line. |
+| Home categories (no schema change) | Each home space gets the household set (Utilities, Homeowners Insurance, Property Tax, HOA Dues, Repairs & Maintenance, Home Improvements, Mortgage Interest, …) as rows it owns, with no Schedule E line. `lib/category-scope.ts` hides the system Schedule E set from home spaces. |
 | `DocumentType` enum extension | `closing`, `deed`, `warranty`, `appraisal`. |
 | Phase 2: `Appliance` model | Name, model, purchase date, warranty expiry, linked documents. |
 
-Settings like timezone, tax-year start and notification preferences are **read
-from the parent account** by the home space, through one helper
-(`effectiveSettings(accountId)`), so there's still one Settings page.
+Settings like timezone, tax rate and tax-year start are **owned by the parent
+account and mirrored** to the home space: copied at creation and re-copied on
+every Settings update (`mirrorSettingsToHomeSpace`). So there's still one
+Settings page, and services that read `account.timezone` work unchanged.
 
 ## 3. Auth and switching
 
@@ -212,11 +213,11 @@ Rules this keeps:
 
 ## 7. Build order (each step a separate PR, prod-deployable)
 
-0. **Home space plumbing:** `Account.type` + `parentAccountId`, the `User`
-   composite-unique migration (two steps), `X-Account-Mode` resolution +
-   membership check, `POST /home/space`, `effectiveSettings`, the
-   `requireMode` guard, tool tagging, scheduler branching, home categories, the
-   demo home space + constants. Tests: no header = today's behavior; a member can't
+0. **Home space plumbing** *(done — Sprint 1, docs/sprints/home-mode-sprint-1.md)*:
+   `Account.type` + `parentAccountId`, the `User` composite-unique migration,
+   `X-Account-Mode` resolution + membership check, `POST /home/space`, settings
+   mirroring, the `requireMode` guard, Rental-only tool denial, scheduler
+   branching, home categories + `categoryScope`, the demo home space + constants. Tests: no header = today's behavior; a member can't
    reach Home; Home can't reach rental routes or tools; rental pinned numbers
    unchanged. *No visible change yet.*
 1. **The switch:** the segmented control, mode-aware menus and routes, cache reset
@@ -236,11 +237,10 @@ Rules this keeps:
   re-sync after a move doesn't re-import; a bank account switched from Shared to
   Home doesn't re-route history (only new imports); existing rental imports are
   unchanged when no routes exist.
-- **Settings drift:** anything in the home space that reads `Account` settings
-  directly instead of through `effectiveSettings` will use defaults. Grep for
-  direct `account.timezone` reads in step 0.
-- **Category leakage:** rental queries listing system categories must filter
-  `accountType`. Add a test.
+- **Settings drift:** a new account setting must be added to
+  `mirrorSettingsToHomeSpace` too, or the home space keeps its creation-time copy.
+- **Category leakage:** any new category lookup must go through
+  `categoryScope()`, or a home space sees the Schedule E set. Covered by a test.
 - **Account deletion:** must cascade to the home space, and `DeletionLog` should
   record both. Add to the existing erasure test.
 

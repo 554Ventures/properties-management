@@ -1,4 +1,5 @@
 import type {
+  AccountMode,
   AskUserQuestionAnswer,
   ChatMessage,
   ChatRole,
@@ -16,12 +17,14 @@ import { ConflictError, NotFoundError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { sseEnd, sseSend, sseStart } from '../plugins/sse';
 import { prepareResume, resumeTurn, runUserTurn, type Emit, type UsageLog } from '../ai/agent-loop';
-import { deniedWriteTools } from '../ai/tools';
+import { deniedTools as deniedToolsFor } from '../ai/tools';
 
 /** The acting user's chat write authorization (docs/WHATS_NEXT.md §4). */
 export interface ChatWriteAccess {
   role: UserRole;
   permissions: MemberPermission[];
+  /** Rental or Home side (PLAN-MYHOME §5) — Home denies the Rental-only tools. */
+  mode: AccountMode;
 }
 
 export function toApiSession(s: DbChatSession): ChatSession {
@@ -75,12 +78,16 @@ export async function expireStaleSessions(
   const result = { awaitingExpired: 0, runningReleased: 0 };
 
   const staleAwaiting = await prisma.chatSession.findMany({
-    where: { status: 'awaiting_user', updatedAt: { lt: new Date(now.getTime() - AWAITING_USER_TTL_MS) } },
+    where: {
+      status: 'awaiting_user',
+      updatedAt: { lt: new Date(now.getTime() - AWAITING_USER_TTL_MS) },
+    },
   });
   for (const session of staleAwaiting) {
     let context: unknown = null;
     try {
-      context = (JSON.parse(session.providerStateJson ?? '{}') as { context?: unknown }).context ?? null;
+      context =
+        (JSON.parse(session.providerStateJson ?? '{}') as { context?: unknown }).context ?? null;
     } catch {
       // Unparseable state — nothing to preserve.
     }
@@ -157,12 +164,20 @@ export async function sendMessage(
     throw new ConflictError('a turn is already running on this session');
   }
 
-  const deniedTools = deniedWriteTools(writeAccess.role, writeAccess.permissions);
+  const deniedTools = deniedToolsFor(writeAccess.role, writeAccess.permissions, writeAccess.mode);
   sseStart(reply);
   const emit: Emit = (event, data) => sseSend(reply, event, data);
   const log: UsageLog = (data, message) => reply.log.info(data, message);
   try {
-    await runUserTurn({ accountId, session, text, emit, log, deniedTools });
+    await runUserTurn({
+      accountId,
+      session,
+      text,
+      emit,
+      log,
+      deniedTools,
+      accountMode: writeAccess.mode,
+    });
   } finally {
     sseEnd(reply);
   }
@@ -198,12 +213,20 @@ export async function answerQuestion(
     throw new ConflictError('session has no pending question to answer');
   }
 
-  const deniedTools = deniedWriteTools(writeAccess.role, writeAccess.permissions);
+  const deniedTools = deniedToolsFor(writeAccess.role, writeAccess.permissions, writeAccess.mode);
   sseStart(reply);
   const emit: Emit = (event, data) => sseSend(reply, event, data);
   const log: UsageLog = (data, message) => reply.log.info(data, message);
   try {
-    await resumeTurn({ accountId, session, prepared, emit, log, deniedTools });
+    await resumeTurn({
+      accountId,
+      session,
+      prepared,
+      emit,
+      log,
+      deniedTools,
+      accountMode: writeAccess.mode,
+    });
   } finally {
     sseEnd(reply);
   }

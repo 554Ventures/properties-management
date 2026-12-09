@@ -4,7 +4,7 @@
 // checks. In demo mode there is no User row (req.userId is null), so both
 // guards no-op and the single operator retains full access.
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { MemberPermission } from '@hearth/shared';
+import type { AccountMode, MemberPermission } from '@hearth/shared';
 import { HttpError } from './errors';
 
 type PreHandler = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -39,4 +39,24 @@ export function assertPermission(req: FastifyRequest, permission: MemberPermissi
 /** Write action in a given area — owners always pass; members need the grant. */
 export function requirePermission(permission: MemberPermission): PreHandler {
   return async (req) => assertPermission(req, permission);
+}
+
+/**
+ * Route only exists on one side of the account (docs/PLAN-MYHOME.md §5) — e.g.
+ * rent, leases and tenants are Rental-only. Defense in depth behind the web
+ * app's mode-aware navigation: a Home-mode request to a Rental-only route is a
+ * 404 (the resource doesn't exist on that side), not a 403.
+ */
+export function requireMode(mode: AccountMode): PreHandler {
+  return async (req) => {
+    if (req.accountMode !== mode) {
+      throw new HttpError(
+        404,
+        'not_available_in_mode',
+        mode === 'rental'
+          ? 'This is only available on the Rental side of your account.'
+          : 'This is only available on the Home side of your account.',
+      );
+    }
+  };
 }

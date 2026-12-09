@@ -3,7 +3,12 @@
 // tools via the registry, validates render tools against the shared block
 // schemas and persists the assistant turn as a ChatMessage.
 import { randomUUID } from 'node:crypto';
-import { type AskUserQuestionAnswer, type ContentBlock, type SseEventName } from '@hearth/shared';
+import {
+  type AccountMode,
+  type AskUserQuestionAnswer,
+  type ContentBlock,
+  type SseEventName,
+} from '@hearth/shared';
 import { ZodError } from 'zod';
 import type {
   MessageParam,
@@ -25,6 +30,7 @@ import {
   anthropicToolDefs,
   findRenderTool,
   findServiceTool,
+  RENTAL_ONLY_TOOLS,
 } from './tools';
 
 export type Emit = (event: SseEventName, data: unknown) => void;
@@ -98,6 +104,10 @@ interface LoopParams {
   // empty for owners/demo mode. Denied calls return a tool error instead of
   // executing, so the assistant can't bypass a REST guard.
   deniedTools?: ReadonlySet<string>;
+  // Rental or Home side (PLAN-MYHOME §5). Only used to word a denial: in Home
+  // mode a denied tool is a Rental-only one, never a missing member grant
+  // (members have no access to a home space at all).
+  accountMode?: AccountMode;
 }
 
 async function finalize(params: LoopParams): Promise<void> {
@@ -271,12 +281,17 @@ async function runLoop(params: LoopParams): Promise<void> {
         continue;
       }
       // Authorization: a member without the matching grant can't run this
-      // write tool via chat (mirrors the REST route guard).
-      if (tool.write && params.deniedTools?.has(tool.name)) {
+      // write tool via chat (mirrors the REST route guard), and a Home-mode
+      // turn can't run a Rental-only tool, read or write (PLAN-MYHOME §5) —
+      // so the denied set is checked for every tool, not just writes.
+      if (params.deniedTools?.has(tool.name)) {
         toolResults.push({
           type: 'tool_result',
           tool_use_id: tu.id,
-          content: `You don't have permission to run ${tu.name} on this account. Ask the account owner to grant it.`,
+          content:
+            params.accountMode === 'home' && RENTAL_ONLY_TOOLS.has(tool.name)
+              ? `${tu.name} isn't available on the Home side of this account.`
+              : `You don't have permission to run ${tu.name} on this account. Ask the account owner to grant it.`,
           is_error: true,
         });
         emit('tool_activity', { name: tu.name, status: 'done' });
@@ -332,6 +347,10 @@ export async function runUserTurn(opts: {
   emit: Emit;
   log?: UsageLog;
   deniedTools?: ReadonlySet<string>;
+  // Rental or Home side (PLAN-MYHOME §5). Only used to word a denial: in Home
+  // mode a denied tool is a Rental-only one, never a missing member grant
+  // (members have no access to a home space at all).
+  accountMode?: AccountMode;
 }): Promise<void> {
   const { accountId, session, text, emit } = opts;
   const state = parseProviderState(session.providerStateJson);
@@ -375,6 +394,7 @@ export async function runUserTurn(opts: {
     emit,
     ...(opts.log ? { log: opts.log } : {}),
     ...(opts.deniedTools ? { deniedTools: opts.deniedTools } : {}),
+    ...(opts.accountMode ? { accountMode: opts.accountMode } : {}),
   });
 }
 
@@ -459,6 +479,10 @@ export async function resumeTurn(opts: {
   emit: Emit;
   log?: UsageLog;
   deniedTools?: ReadonlySet<string>;
+  // Rental or Home side (PLAN-MYHOME §5). Only used to word a denial: in Home
+  // mode a denied tool is a Rental-only one, never a missing member grant
+  // (members have no access to a home space at all).
+  accountMode?: AccountMode;
 }): Promise<void> {
   const { accountId, session, prepared, emit } = opts;
   // Status + provider state were already transitioned by the caller's atomic
@@ -493,5 +517,6 @@ export async function resumeTurn(opts: {
     emit,
     ...(opts.log ? { log: opts.log } : {}),
     ...(opts.deniedTools ? { deniedTools: opts.deniedTools } : {}),
+    ...(opts.accountMode ? { accountMode: opts.accountMode } : {}),
   });
 }

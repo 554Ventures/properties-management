@@ -1,10 +1,14 @@
 import { CreateTenantInputSchema, UpdateTenantInputSchema } from '@hearth/shared';
 import type { FastifyInstance } from 'fastify';
-import { requirePermission } from '../lib/authz';
+import { requireMode, requirePermission } from '../lib/authz';
 import { parseBody } from '../plugins/zod-validation';
 import * as tenantService from '../services/tenant.service';
 
 export async function tenantsRoutes(app: FastifyInstance): Promise<void> {
+  // Rental-only (docs/PLAN-MYHOME.md §5): a Home space has no units, tenants,
+  // leases or rent.
+  app.addHook('preHandler', requireMode('rental'));
+
   const needsTenants = { preHandler: requirePermission('tenants') };
 
   app.get('/tenants', async (req) => tenantService.list(req.accountId));

@@ -7,13 +7,17 @@ import {
 } from '@hearth/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requirePermission } from '../lib/authz';
+import { requireMode, requirePermission } from '../lib/authz';
 import { parseBody, parseQuery } from '../plugins/zod-validation';
 import * as rentService from '../services/rent.service';
 
 const TrackerQuerySchema = z.object({ period: PeriodSchema.optional() });
 
 export async function rentRoutes(app: FastifyInstance): Promise<void> {
+  // Rental-only (docs/PLAN-MYHOME.md §5): a Home space has no units, tenants,
+  // leases or rent.
+  app.addHook('preHandler', requireMode('rental'));
+
   const needsRent = { preHandler: requirePermission('rent') };
 
   // Period defaults resolve inside the service on the account's timezone (WS4).

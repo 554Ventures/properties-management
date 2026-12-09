@@ -80,8 +80,11 @@ async function doRunDailyJobs(): Promise<DailyJobsResult> {
     });
   }
   // Timezone loaded per account so each review's target month is computed on
-  // that landlord's local calendar (WS4).
-  const accounts = await prisma.account.findMany({ select: { id: true, timezone: true } });
+  // that landlord's local calendar (WS4), and type (home spaces skip the
+  // landlord reports).
+  const accounts = await prisma.account.findMany({
+    select: { id: true, timezone: true, type: true },
+  });
   const result: DailyJobsResult = {
     accountsProcessed: accounts.length,
     monthlyReviewsCreated: 0,
@@ -95,7 +98,7 @@ async function doRunDailyJobs(): Promise<DailyJobsResult> {
     errors: [...deletions.errors, ...sweepErrors],
   };
   const now = new Date();
-  for (const { id: accountId, timezone } of accounts) {
+  for (const { id: accountId, timezone, type } of accounts) {
     // "Last month" per this account's local calendar (WS4).
     const period = addMonthsToPeriod(currentPeriodInTz(timezone), -1);
     // Nightly bank-feed sync, before the insight refresh below so rows that
@@ -160,6 +163,11 @@ async function doRunDailyJobs(): Promise<DailyJobsResult> {
         message: `recurring drafting: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
+    // A home space (docs/PLAN-MYHOME.md) has no rent, tenants or Schedule E:
+    // the monthly review, landlord insights and weekly brief below are all
+    // rental-side reports. Its bank rows and recurring drafts above still run.
+    // Home-specific insights arrive with the Home dashboard (PLAN-MYHOME §5).
+    if (type === 'home') continue;
     try {
       const existing = await prisma.report.findFirst({
         where: { accountId, type: 'monthly_review', periodStart: monthStartInTz(period, timezone) },

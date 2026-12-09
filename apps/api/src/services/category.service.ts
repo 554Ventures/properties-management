@@ -1,4 +1,5 @@
 import type { Category, CreateCategoryInput, TransactionType } from '@hearth/shared';
+import { categoryScope } from '../lib/category-scope';
 import { prisma } from '../lib/prisma';
 import type { Category as DbCategory } from '@prisma/client';
 
@@ -16,7 +17,7 @@ export function toApiCategory(c: DbCategory): Category {
 /** System categories plus the account's own. */
 export async function list(accountId: string): Promise<Category[]> {
   const rows = await prisma.category.findMany({
-    where: { OR: [{ isSystem: true }, { accountId }] },
+    where: { ...(await categoryScope(accountId)) },
     orderBy: [{ type: 'asc' }, { name: 'asc' }],
   });
   return rows.map(toApiCategory);
