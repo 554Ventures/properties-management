@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AccountMode } from '@hearth/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerMcpResources } from './resources';
 import { registerMcpTools } from './tools';
@@ -42,13 +43,28 @@ function serverVersion(): string {
   return (cachedVersion = '0.0.0');
 }
 
+/** The account a tool call runs in, and what the caller may not run there. */
+export interface McpSpace {
+  accountId: string;
+  deniedTools: Set<string>;
+}
+/** Resolves a side (the tools' `mode` argument) for this caller. May throw an
+ *  HttpError (403 no access, 404 no Home space) — surfaced as a tool error. */
+export type McpSpaceResolver = (mode: AccountMode) => Promise<McpSpace>;
+
 export interface CreateMcpServerOptions {
+  /** The connection's own account: resources read from it, and tool calls on
+   *  `defaultMode` use it when there is no resolver. */
   accountId: string;
   allowWrites: boolean;
-  /** Tool names to leave unregistered for this caller — the remote surface
-   *  passes `deniedWriteTools(role, permissions)` so a member can't reach a
-   *  write tool their REST route would refuse. Stdio omits it (owner-equivalent). */
+  /** Tool names hidden from the list for this caller — the remote surface
+   *  passes `deniedWriteTools(role, permissions)` so a member never sees a
+   *  write their REST route would refuse. Side scoping is enforced per call
+   *  (via `resolveSpace`). Stdio omits it (owner-equivalent). */
   deniedTools?: Set<string>;
+  /** The connection's own side (the X-Account-Mode header). Default 'rental'. */
+  defaultMode?: AccountMode;
+  resolveSpace?: McpSpaceResolver;
 }
 
 /** Build the server without connecting a transport (tests pass options directly). */
@@ -56,9 +72,11 @@ export function createMcpServer({
   accountId,
   allowWrites,
   deniedTools,
+  defaultMode,
+  resolveSpace,
 }: CreateMcpServerOptions): McpServer {
   const server = new McpServer({ name: 'hearth', version: serverVersion() });
-  registerMcpTools(server, { accountId, allowWrites, deniedTools });
+  registerMcpTools(server, { accountId, allowWrites, deniedTools, defaultMode, resolveSpace });
   registerMcpResources(server, { accountId });
   return server;
 }

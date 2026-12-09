@@ -12,10 +12,15 @@
 // account + role + permissions, so writes are enabled here and then narrowed
 // by `deniedTools` — the exact rule the chat agent applies, so a member
 // cannot reach through an AI client to a write their REST route would refuse.
+// Each tool call picks its side with an optional `mode` argument (Rental |
+// Home): the caller is re-resolved for that side per call (resolveRequestSpace
+// — no Home space → 404, no User row there → 403), so a rental team member
+// can't reach the owner's Home books through the connector.
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { FastifyInstance } from 'fastify';
-import { deniedTools } from '../ai/tools';
+import { deniedTools, deniedWriteTools } from '../ai/tools';
 import { createMcpServer } from '../mcp/index';
+import { resolveRequestSpace } from '../plugins/auth';
 
 // Per-account limit on MCP calls (deployment plan §4.5) — a connector can loop
 // tool calls far faster than a human, and each one hits the database.
@@ -33,7 +38,17 @@ export async function mcpRoutes(app: FastifyInstance): Promise<void> {
     const server = createMcpServer({
       accountId: req.accountId,
       allowWrites: true,
-      deniedTools: deniedTools(req.userRole, req.userPermissions, req.accountMode),
+      defaultMode: req.accountMode,
+      // The list hides only what the caller's role can't do on its own side;
+      // which side's tools may run is decided per call.
+      deniedTools: deniedWriteTools(req.userRole, req.userPermissions),
+      resolveSpace: async (mode) => {
+        const space = await resolveRequestSpace(req, mode);
+        return {
+          accountId: space.accountId,
+          deniedTools: deniedTools(space.role, space.permissions, mode),
+        };
+      },
     });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
