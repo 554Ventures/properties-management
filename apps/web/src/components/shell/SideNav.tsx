@@ -2,11 +2,14 @@
 import { cx } from '../../lib/cx';
 import { useAuth } from '../../state/auth';
 import { IconMail } from '../ui/icons';
-import { navItems, settingsItem } from './navItems';
+import { useAccountMode } from '../../state/accountMode';
+import { ModeSwitch } from './ModeSwitch';
+import { navItemsFor, settingsItem } from './navItems';
 import { NavItemLink, navLinkClasses } from './navLink';
 
 export function SideNav({ onFeedbackClick }: { onFeedbackClick?: () => void }) {
   const { enabled, signOut } = useAuth();
+  const items = navItemsFor(useAccountMode());
   return (
     <nav
       aria-label="Main"
@@ -16,8 +19,9 @@ export function SideNav({ onFeedbackClick }: { onFeedbackClick?: () => void }) {
         <img src="/logo.svg" alt="" aria-hidden="true" className="h-8 w-8 rounded-md" />
         <span className="text-[15px] font-semibold tracking-tight text-ink">554 Properties</span>
       </div>
+      <ModeSwitch className="mx-3 mb-4" />
       <ul className="flex flex-1 flex-col gap-1 px-3">
-        {navItems.map((item) => (
+        {items.map((item) => (
           <li key={item.to}>
             <NavItemLink item={item} />
           </li>

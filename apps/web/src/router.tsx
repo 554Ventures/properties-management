@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { createBrowserRouter, Navigate, useParams } from 'react-router';
 import { AppShell } from './components/shell/AppShell';
 import { NativeBridge } from './native/NativeBridge';
@@ -6,6 +7,8 @@ import { ContractorDetail } from './pages/ContractorDetail';
 import { ContractorsPage } from './pages/ContractorsPage';
 import { Dashboard } from './pages/Dashboard';
 import { DocumentsPage } from './pages/DocumentsPage';
+import { HomeDashboard } from './pages/HomeDashboard';
+import { HomeProfilePage } from './pages/HomeProfilePage';
 import { MaintenancePage } from './pages/MaintenancePage';
 import { Money } from './pages/Money';
 import { MoneyReview } from './pages/MoneyReview';
@@ -22,6 +25,7 @@ import { TenantDetail } from './pages/TenantDetail';
 import { TermsOfService } from './pages/TermsOfService';
 import { UnitDetail } from './pages/UnitDetail';
 import { WorkOrderDetail } from './pages/WorkOrderDetail';
+import { useAccountMode } from './state/accountMode';
 import { AuthGate } from './state/auth';
 
 // /insights/:reportId used to render the monthly review directly; report ids
@@ -29,6 +33,19 @@ import { AuthGate } from './state/auth';
 export function LegacyInsightRedirect() {
   const { reportId } = useParams<{ reportId: string }>();
   return <Navigate to={`/reports/${reportId}`} replace />;
+}
+
+// Rental | Home (docs/PLAN-MYHOME.md §4): rental-only pages send the Home side
+// back to its dashboard; Home-only pages do the same on the Rental side.
+// Exported for tests.
+export function RentalOnly({ children }: { children: ReactElement }) {
+  return useAccountMode() === 'home' ? <Navigate to="/" replace /> : children;
+}
+export function HomeOnly({ children }: { children: ReactElement }) {
+  return useAccountMode() === 'home' ? children : <Navigate to="/" replace />;
+}
+function DashboardForMode() {
+  return useAccountMode() === 'home' ? <HomeDashboard /> : <Dashboard />;
 }
 
 // Routes per ARCHITECTURE §8. The chat drawer is layout state (?chat=open),
@@ -68,16 +85,52 @@ export const router = createBrowserRouter([
       </AuthGate>
     ),
     children: [
-      { index: true, element: <Dashboard /> },
-      { path: 'properties', element: <PropertiesList /> },
-      { path: 'properties/:id', element: <PropertyDetail /> },
-      { path: 'units/:id', element: <UnitDetail /> },
+      { index: true, element: <DashboardForMode /> },
+      {
+        path: 'home/profile',
+        element: (
+          <HomeOnly>
+            <HomeProfilePage />
+          </HomeOnly>
+        ),
+      },
+      {
+        path: 'properties',
+        element: (
+          <RentalOnly>
+            <PropertiesList />
+          </RentalOnly>
+        ),
+      },
+      {
+        path: 'properties/:id',
+        element: (
+          <RentalOnly>
+            <PropertyDetail />
+          </RentalOnly>
+        ),
+      },
+      {
+        path: 'units/:id',
+        element: (
+          <RentalOnly>
+            <UnitDetail />
+          </RentalOnly>
+        ),
+      },
       // The standalone tenants list is gone — tenants are reached via
       // Properties → Unit (and the "Tenants without a lease" section on
       // Properties). Old bookmarks and push deep links land on Properties;
       // /tenants/:id detail pages remain.
       { path: 'tenants', element: <Navigate to="/properties" replace /> },
-      { path: 'tenants/:id', element: <TenantDetail /> },
+      {
+        path: 'tenants/:id',
+        element: (
+          <RentalOnly>
+            <TenantDetail />
+          </RentalOnly>
+        ),
+      },
       // Maintenance: work orders (the index) and the contractor directory as
       // a sibling tab (MaintenanceTabs). Static before parameterized so
       // /maintenance/contractors doesn't fall into :id.
@@ -88,7 +141,14 @@ export const router = createBrowserRouter([
       { path: 'money', element: <Money /> },
       { path: 'money/new', element: <AddTransaction /> },
       { path: 'money/review', element: <MoneyReview /> },
-      { path: 'rent', element: <RentTracker /> },
+      {
+        path: 'rent',
+        element: (
+          <RentalOnly>
+            <RentTracker />
+          </RentalOnly>
+        ),
+      },
       { path: 'documents', element: <DocumentsPage /> },
       { path: 'reports', element: <Reports /> },
       { path: 'reports/:id', element: <ReportViewer /> },

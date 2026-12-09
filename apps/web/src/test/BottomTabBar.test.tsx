@@ -3,15 +3,31 @@
 // unreachable on mobile.
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { BottomTabBar } from '../components/shell/BottomTabBar';
+import { ToastProvider } from '../components/ui/Toast';
 
-function renderBar(initialPath = '/') {
+// The More sheet carries the Rental | Home switch, which reads the current
+// user (owner-only) — a query client and a stubbed /settings/me back it.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(
+    async () => new Response(JSON.stringify({ role: 'owner', permissions: [] }), { status: 200 }),
+  ),
+);
+
+function renderBar(initialPath = '/', onFeedbackClick?: () => void) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <BottomTabBar />
-    </MemoryRouter>,
+    <QueryClientProvider client={qc}>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <BottomTabBar onFeedbackClick={onFeedbackClick} />
+        </MemoryRouter>
+      </ToastProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -37,13 +53,7 @@ describe('BottomTabBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'More menu' });
-    for (const label of [
-      'Properties',
-      'Maintenance',
-      'Documents',
-      'Reports & Tax',
-      'Settings',
-    ]) {
+    for (const label of ['Properties', 'Maintenance', 'Documents', 'Reports & Tax', 'Settings']) {
       expect(within(dialog).getByRole('link', { name: new RegExp(label) })).toBeTruthy();
     }
 
@@ -68,11 +78,7 @@ describe('BottomTabBar', () => {
 
   it('shows "Send feedback" in the More sheet, closes the sheet, and fires the callback', async () => {
     const onFeedbackClick = vi.fn();
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <BottomTabBar onFeedbackClick={onFeedbackClick} />
-      </MemoryRouter>,
-    );
+    renderBar('/', onFeedbackClick);
 
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const dialog = await screen.findByRole('dialog', { name: 'More menu' });

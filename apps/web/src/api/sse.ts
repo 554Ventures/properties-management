@@ -12,6 +12,7 @@ import {
   type SseEventName,
 } from '@hearth/shared';
 import { getAccessToken } from '../lib/supabase';
+import { accountModeHeaders } from '../state/accountMode';
 
 const BASE_URL = '/api/v1';
 
@@ -99,6 +100,7 @@ async function readStream(
         Accept: 'text/event-stream',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...accountModeHeaders(),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,

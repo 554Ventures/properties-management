@@ -42,6 +42,12 @@ import type {
   ExpenseBreakdownResponse,
   Feedback,
   GenerateReportInput,
+  HomeProfile,
+  HomeProfileInput,
+  HomeProfileStatus,
+  HomeSpace,
+  HomeSpaceStatus,
+  HomeSummary,
   ImportTransactionsResponse,
   IncomeExpenseSeriesResponse,
   Insight,
@@ -115,6 +121,7 @@ import type {
   WorkOrderListRow,
 } from '@hearth/shared';
 import { OnboardingStepIdSchema } from '@hearth/shared';
+import { useAccountMode } from '../state/accountMode';
 import { api, toQuery } from './client';
 
 export type {
@@ -1380,10 +1387,14 @@ export function useUpdateOnboarding() {
 }
 
 export function useIntegrations() {
+  // Bank connections live on the Rental side (PLAN-MYHOME §5a routes their
+  // imports later), so the Home side doesn't ask for them.
+  const mode = useAccountMode();
   return useQuery({
     queryKey: ['integrations'],
     queryFn: () => api.get<Integration[]>('/integrations'),
     staleTime: STALE_SHORT,
+    enabled: mode === 'rental',
   });
 }
 
@@ -1453,5 +1464,51 @@ export function useCompleteStripeFcSession() {
       void qc.invalidateQueries({ queryKey: ['integrations'] });
       void qc.invalidateQueries({ queryKey: ['onboarding'] });
     },
+  });
+}
+
+// ── Home mode (docs/PLAN-MYHOME.md) ─────────────────────────────────────────
+// The home-space endpoints only exist on the Rental side, so they pin the
+// mode; the profile and summary run on the Home side via the stored mode.
+
+export function useHomeSpace(enabled = true) {
+  return useQuery({
+    queryKey: ['home-space'],
+    queryFn: () => api.getRental<HomeSpaceStatus>('/home/space'),
+    staleTime: STALE_LONG,
+    enabled,
+  });
+}
+
+export function useCreateHomeSpace() {
+  return useMutation({
+    mutationFn: () => api.postRental<HomeSpace>('/home/space'),
+  });
+}
+
+export function useHomeProfile() {
+  return useQuery({
+    queryKey: ['home-profile'],
+    queryFn: () => api.get<HomeProfileStatus>('/home/profile'),
+    staleTime: STALE_SHORT,
+  });
+}
+
+export function useSaveHomeProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: HomeProfileInput) => api.put<HomeProfile>('/home/profile', input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['home-profile'] });
+      void qc.invalidateQueries({ queryKey: ['home-summary'] });
+    },
+  });
+}
+
+export function useHomeSummary() {
+  return useQuery({
+    queryKey: ['home-summary'],
+    queryFn: () => api.get<HomeSummary>('/home/summary'),
+    staleTime: STALE_SHORT,
   });
 }

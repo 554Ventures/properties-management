@@ -1,8 +1,9 @@
 // Single typed fetch wrapper — every API call in the app flows through here.
 // Base path per ARCHITECTURE §3; errors follow the `{ error: { code, message,
 // fields? } }` envelope (ApiErrorSchema in @hearth/shared).
-import type { ApiError } from '@hearth/shared';
+import { ACCOUNT_MODE_HEADER, type ApiError } from '@hearth/shared';
 import { getAccessToken } from '../lib/supabase';
+import { accountModeHeaders } from '../state/accountMode';
 
 const BASE_URL = '/api/v1';
 
@@ -31,6 +32,11 @@ export class ApiClientError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
+  // Rental | Home (PLAN-MYHOME §3). A caller that already set the header
+  // (e.g. home-space calls that must run on the Rental side) wins.
+  for (const [name, value] of Object.entries(accountModeHeaders())) {
+    if (!headers.has(name)) headers.set(name, value);
+  }
   // Supabase session token in auth mode, VITE_DEV_BEARER_TOKEN in demo mode
   // (lib/supabase.ts). Read per request so refreshed sessions are picked up.
   const token = await getAccessToken();
@@ -81,13 +87,22 @@ export const api = {
       method: 'POST',
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-  postForm: <T>(path: string, form: FormData) =>
-    request<T>(path, { method: 'POST', body: form }),
+  postForm: <T>(path: string, form: FormData) => request<T>(path, { method: 'POST', body: form }),
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: (path: string) => request<void>(path, { method: 'DELETE' }),
+  /** GET/POST pinned to the Rental side regardless of the current mode — for
+   *  the home-space endpoints, which only exist there. */
+  getRental: <T>(path: string) =>
+    request<T>(path, { headers: { [ACCOUNT_MODE_HEADER]: 'rental' } }),
+  postRental: <T>(path: string, body?: unknown) =>
+    request<T>(path, {
+      method: 'POST',
+      headers: { [ACCOUNT_MODE_HEADER]: 'rental' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
 };
 
 /** URL for direct-download endpoints (report CSV/PDF exports). */
@@ -116,6 +131,7 @@ function filenameFromDisposition(disposition: string | null): string | undefined
  */
 export async function downloadFile(path: string, fallbackName = 'download'): Promise<void> {
   const headers = new Headers({ Accept: '*/*' });
+  for (const [name, value] of Object.entries(accountModeHeaders())) headers.set(name, value);
   const token = await getAccessToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
