@@ -81,7 +81,7 @@ export function ChatComposer() {
           value={text}
           disabled={disabled}
           aria-describedby={awaiting ? hintId : undefined}
-          placeholder="Ask about your properties…"
+          placeholder={mode === 'home' ? 'Ask about your home…' : 'Ask about your properties…'}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
           className="flex-1 resize-none rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint transition-colors duration-fast hover:border-ink-muted disabled:opacity-50"

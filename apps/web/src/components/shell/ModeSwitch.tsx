@@ -8,8 +8,8 @@
 import type { AccountMode } from '@hearth/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { useCreateHomeSpace } from '../../api/queries';
+import { Link, useNavigate } from 'react-router';
+import { useBankInbox, useCreateHomeSpace } from '../../api/queries';
 import { cx } from '../../lib/cx';
 import { usePermissions } from '../../lib/usePermissions';
 import { setAccountMode, useAccountMode } from '../../state/accountMode';
@@ -29,11 +29,16 @@ export function ModeSwitch({
   onSwitched?: () => void;
 }) {
   const mode = useAccountMode();
-  const { isOwner } = usePermissions();
+  const { isOwner, loading: permissionsLoading } = usePermissions();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { toast } = useToast();
   const createHomeSpace = useCreateHomeSpace();
+  // Owner-only: the shared bank inbox is the same list from either side, so
+  // this counts what's waiting to be sorted. Called before the early return
+  // below so hook order stays stable.
+  // Wait for the role: usePermissions reads as owner until /settings/me lands.
+  const inbox = useBankInbox(isOwner && !permissionsLoading);
   const [busy, setBusy] = useState(false);
 
   // Members can't reach the Home side; on it already (e.g. a stale stored
@@ -58,33 +63,56 @@ export function ModeSwitch({
     }
   }
 
+  const pending = inbox.data?.total ?? 0;
+
   return (
-    <div
-      role="group"
-      aria-label="Account side"
-      className={cx('grid grid-cols-2 gap-1 rounded-md bg-surface-sunken p-1', className)}
-    >
-      {SIDES.map(({ mode: side, label }) => {
-        const active = side === mode;
-        return (
-          <button
-            key={side}
-            type="button"
-            aria-pressed={active}
-            disabled={busy}
-            onClick={() => void switchTo(side)}
-            className={cx(
-              'flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-sm transition-colors duration-fast disabled:opacity-60',
-              active
-                ? 'bg-surface font-semibold text-ink shadow-sm'
-                : 'font-medium text-ink-muted hover:text-ink',
-            )}
-          >
-            {active && <IconCheck size={14} />}
-            {label}
-          </button>
-        );
-      })}
+    <div className={className}>
+      <div
+        role="group"
+        aria-label="Account side"
+        className="grid grid-cols-2 gap-1 rounded-md bg-surface-sunken p-1"
+      >
+        {SIDES.map(({ mode: side, label }) => {
+          const active = side === mode;
+          return (
+            <button
+              key={side}
+              type="button"
+              aria-pressed={active}
+              disabled={busy}
+              onClick={() => void switchTo(side)}
+              className={cx(
+                'flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-sm transition-colors duration-fast disabled:opacity-60',
+                active
+                  ? 'bg-surface font-semibold text-ink shadow-sm'
+                  : 'font-medium text-ink-muted hover:text-ink',
+              )}
+            >
+              {active && <IconCheck size={14} />}
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {/* The inbox is owner-only on the API, so members never fetch it and
+          never see this link — the count is the only reason to leave the
+          current side, and it has to name itself in words. */}
+      {isOwner && pending > 0 && (
+        <Link
+          to="/which-side"
+          onClick={onSwitched}
+          aria-label={`Which side? ${pending} bank transaction${pending === 1 ? '' : 's'} to sort`}
+          className={cx(
+            'mt-1.5 flex w-full items-center justify-between rounded px-2 py-1 text-xs font-medium',
+            'text-ink-muted transition-colors duration-fast hover:bg-surface-sunken hover:text-ink',
+          )}
+        >
+          Which side?
+          <span className="rounded-full bg-brand px-1.5 text-xs font-semibold text-ink-on-brand">
+            {pending}
+          </span>
+        </Link>
+      )}
     </div>
   );
 }

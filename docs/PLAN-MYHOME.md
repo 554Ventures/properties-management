@@ -222,7 +222,7 @@ Rules this keeps:
    unchanged. *No visible change yet.*
 1. **The switch:** the segmented control, mode-aware menus and routes, cache reset
    on switch, home onboarding, the `myhome.` custom domain and Supabase redirect.
-2. **Bank routing (§5a):** *(part 1 done — Sprint 3, docs/sprints/home-mode-sprint-3.md)* `bankAccountId` on imports, `BankAccountRoute` +
+2. **Bank routing (§5a):** *(done — part 1 Sprint 3, part 2 Sprint 4: docs/sprints/home-mode-sprint-3.md, home-mode-sprint-4.md)* `bankAccountId` on imports, `BankAccountRoute` +
    Settings UI, `BankImportRoute` dedup, the move action. Then a second PR for
    the shared-account router, route memory and the "Which side?" inbox.
 3. **Home features:** the remaining Phase 1 items, roughly a PR each.

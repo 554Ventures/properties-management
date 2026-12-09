@@ -4,6 +4,9 @@ import type {
   BankDiscrepancyResolution,
   BankDiscrepancyRow,
   BankDiscrepancyStatus,
+  BankInboxItem,
+  BankInboxResponse,
+  BankRouteReason,
   BankSyncProvider,
   ConfirmAllReviewResponse,
   ConfirmTransactionInput,
@@ -18,6 +21,7 @@ import type {
   ReviewQueueFilter,
   ReviewQueueQuery,
   ReviewQueueResponse,
+  RouteBankInboxItemResponse,
   Transaction,
   TransactionListQuery,
   TransactionListResponse,
@@ -62,6 +66,7 @@ import { createReceiptExtractor, type ReceiptImageMimetype } from '../ai/receipt
 import { writeAudit, type AuditActor } from './audit.service';
 import {
   homeSpaceIdOf,
+  learnVendorRoute,
   recordImportRoute,
   recordSeenBankAccounts,
   rentalAccountIdOf,
@@ -1140,6 +1145,9 @@ export async function moveToOtherSide(
   if (prior.externalId) {
     await recordImportRoute(rentalAccountId, prior.externalId, targetAccountId, 'user');
   }
+  // The move is the strongest signal there is that a vendor belongs to one side:
+  // remember it, so the next row from the same payee routes itself.
+  await learnVendorRoute(rentalAccountId, prior, movedTo);
   const detail = { from: accountId, to: targetAccountId, movedTo };
   await writeAudit(accountId, {
     actor,
@@ -1224,6 +1232,27 @@ export async function getReviewQueue(
     !!r.aiSuggestedCategoryId &&
     memoryCategory.get(`${categoryMemoryKey(r.vendor, r.description)}|${r.type}`) ===
       r.aiSuggestedCategoryId;
+  // Why a rule put this row on this side (HM-32): the review card badges it with
+  // the routing reason so the user can see the guess before acting on it. Only
+  // rule-written routes carry a reason — a user's own move/route clears it.
+  const externalIds = [
+    ...new Set(items.map((r) => r.externalId).filter((id): id is string => !!id)),
+  ];
+  const reasonByExternalId = new Map<string, BankRouteReason>();
+  if (externalIds.length) {
+    const rental = await rentalAccountIdOf(accountId);
+    const routes = await prisma.bankImportRoute.findMany({
+      where: {
+        parentAccountId: rental,
+        externalId: { in: externalIds },
+        routedBy: 'rule',
+        reason: { not: null },
+      },
+    });
+    for (const r of routes) {
+      if (r.reason) reasonByExternalId.set(r.externalId, r.reason as BankRouteReason);
+    }
+  }
   const last = items[items.length - 1];
   return {
     items: items.map((r) => ({
@@ -1232,6 +1261,7 @@ export async function getReviewQueue(
         ? (nameById.get(r.aiSuggestedCategoryId) ?? null)
         : null,
       rentMatch: rentMatches.get(r.id) ?? null,
+      sharedRouteReason: (r.externalId && reasonByExternalId.get(r.externalId)) || null,
       ...(isLearned(r) ? { suggestionSource: 'learned' as const } : {}),
       ...(duplicates.has(r.id) ? { possibleDuplicate: duplicates.get(r.id) } : {}),
     })),
@@ -1995,18 +2025,21 @@ function importCooldownMs(): number {
   return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 0;
 }
 
-/** Insert one synced bank transaction unless its externalId is already present. */
+/** Insert one synced bank transaction unless its externalId is already present.
+ *  Returns the outcome AND the row's id (null when skipped) so the inbox
+ *  routing path can hand the caller back the transaction it landed on. */
 async function createBankTransaction(
   accountId: string,
   t: PlaidBankTransaction,
-): Promise<'imported' | 'skipped'> {
+  actor: AuditActor = 'system',
+): Promise<{ outcome: 'imported' | 'skipped'; id: string | null }> {
   // Dedup guard: Plaid's sync can redeliver the same transaction_id on
   // retries; the mock replays fixed ids across cursorless imports too. The
   // pre-check keeps us from burning a suggestCategory pass on known rows.
   const existing = await prisma.transaction.findFirst({
     where: { accountId, externalId: t.externalId },
   });
-  if (existing) return 'skipped';
+  if (existing) return { outcome: 'skipped', id: existing.id };
 
   const suggestion = await suggestCategory(accountId, {
     type: t.type,
@@ -2040,17 +2073,17 @@ async function createBankTransaction(
     });
   } catch (err) {
     // A concurrent import won the @@unique([accountId, externalId]) race.
-    if (isUniqueConstraintError(err)) return 'skipped';
+    if (isUniqueConstraintError(err)) return { outcome: 'skipped', id: null };
     throw err;
   }
   await writeAudit(accountId, {
-    actor: 'system',
+    actor,
     action: 'transaction.created',
     entityType: 'transaction',
     entityId: row.id,
     detail: { source: 'bank', externalId: t.externalId },
   });
-  return 'imported';
+  return { outcome: 'imported', id: row.id };
 }
 
 /**
@@ -2072,7 +2105,15 @@ function findSyncedRow(scope: SyncScope, externalId: string) {
   return prisma.transaction.findFirst({ where: { accountId: { in: accountIds }, externalId } });
 }
 
-/** Import a new bank row on the side it routes to, and record the route. */
+/** The inbox row parked for this externalId on the rental account, if any. */
+function findInboxRow(scope: SyncScope, externalId: string) {
+  return prisma.unroutedBankTransaction.findFirst({
+    where: { parentAccountId: scope.rentalAccountId, externalId },
+  });
+}
+
+/** Import a new bank row on the side it routes to, and record the route. A row
+ *  the rule can't place on either side waits in the "Which side?" inbox. */
 async function importRouted(
   scope: SyncScope,
   t: PlaidBankTransaction,
@@ -2083,11 +2124,47 @@ async function importRouted(
     scope.integrationId,
     t,
   );
-  const outcome = await createBankTransaction(target, t);
-  if (outcome === 'imported') {
-    await recordImportRoute(scope.rentalAccountId, t.externalId, target, 'rule');
+  if (target.kind === 'account') {
+    const { outcome } = await createBankTransaction(target.accountId, t);
+    if (outcome === 'imported') {
+      await recordImportRoute(
+        scope.rentalAccountId,
+        t.externalId,
+        target.accountId,
+        'rule',
+        target.reason,
+      );
+    }
+    return outcome;
   }
-  return outcome;
+  let row: { id: string };
+  try {
+    row = await prisma.unroutedBankTransaction.create({
+      data: {
+        parentAccountId: scope.rentalAccountId,
+        integrationId: scope.integrationId,
+        externalId: t.externalId,
+        bankAccountId: t.bankAccountId,
+        date: t.date,
+        amountCents: t.amountCents,
+        type: t.type,
+        description: t.description,
+        vendor: t.vendor,
+      },
+    });
+  } catch (err) {
+    // A concurrent sync already parked this id in the inbox.
+    if (isUniqueConstraintError(err)) return 'skipped';
+    throw err;
+  }
+  await writeAudit(scope.rentalAccountId, {
+    actor: 'system',
+    action: 'bank_inbox.queued',
+    entityType: 'bank_inbox_item',
+    entityId: row.id,
+    detail: { externalId: t.externalId },
+  });
+  return 'imported';
 }
 
 interface BankSyncBatch {
@@ -2112,10 +2189,40 @@ async function applySyncBatch(
       counts.skipped += 1;
       continue;
     }
+    // Already parked in the inbox (an earlier sync queued it and nobody has said
+    // which side it belongs to) — there is nothing new to import.
+    if (await findInboxRow(scope, t.externalId)) {
+      counts.skipped += 1;
+      continue;
+    }
     counts[await importRouted(scope, t)] += 1;
   }
 
   for (const t of modified) {
+    // An inbox row is never a confirmed ledger row, so a restatement rewrites it
+    // in place — no ownership guard needed, and no transaction to touch yet.
+    const inbox = await findInboxRow(scope, t.externalId);
+    if (inbox) {
+      await prisma.unroutedBankTransaction.update({
+        where: { id: inbox.id },
+        data: {
+          date: t.date,
+          amountCents: t.amountCents,
+          type: t.type,
+          description: t.description,
+          vendor: t.vendor,
+        },
+      });
+      await writeAudit(scope.rentalAccountId, {
+        actor: 'system',
+        action: 'bank_inbox.updated',
+        entityType: 'bank_inbox_item',
+        entityId: inbox.id,
+        detail: { externalId: t.externalId },
+      });
+      counts.updated += 1;
+      continue;
+    }
     const existing = await findSyncedRow(scope, t.externalId);
     if (!existing) {
       // Plaid delivers `modified` as full replacements, so an id we've never
@@ -2196,6 +2303,19 @@ async function applySyncBatch(
   }
 
   for (const externalId of removed) {
+    const inbox = await findInboxRow(scope, externalId);
+    if (inbox) {
+      await prisma.unroutedBankTransaction.delete({ where: { id: inbox.id } });
+      await writeAudit(scope.rentalAccountId, {
+        actor: 'system',
+        action: 'bank_inbox.removed',
+        entityType: 'bank_inbox_item',
+        entityId: inbox.id,
+        detail: { externalId },
+      });
+      counts.removed += 1;
+      continue;
+    }
     const existing = await findSyncedRow(scope, externalId);
     // Never stored this id (or already gone) — nothing to delete or flag.
     if (!existing) continue;
@@ -2607,4 +2727,106 @@ export async function importFromBank(requestAccountId: string): Promise<ImportTr
   for (const feed of due) await feed.run();
 
   return counts;
+}
+
+// ── bank inbox (the "Which side?" queue) ─────────────────────────────────────
+// A bank row the routing rule can't place on either side waits here on the
+// rental account until the user says where it belongs. Routing one is the same
+// import path the sync uses — a fresh pending_review row on the chosen side,
+// never auto-confirmed — plus the memory that keeps the next one there.
+
+/**
+ * The inbox, newest first. Bank account name/mask come from the route row the
+ * sync stamped when it saw the account, looked up in one pass for the whole
+ * page; an account the route table never saw simply shows no name.
+ */
+export async function listBankInbox(accountId: string): Promise<BankInboxResponse> {
+  const rental = await rentalAccountIdOf(accountId);
+  const rows = await prisma.unroutedBankTransaction.findMany({
+    where: { parentAccountId: rental },
+    orderBy: [{ date: 'desc' }, { id: 'desc' }],
+  });
+  const pairs = rows.filter((r) => r.integrationId && r.bankAccountId);
+  const routes = pairs.length
+    ? await prisma.bankAccountRoute.findMany({
+        where: {
+          OR: pairs.map((r) => ({
+            integrationId: r.integrationId as string,
+            bankAccountId: r.bankAccountId as string,
+          })),
+        },
+      })
+    : [];
+  const byPair = new Map(routes.map((r) => [`${r.integrationId}|${r.bankAccountId}`, r]));
+  const items: BankInboxItem[] = rows.map((r) => {
+    const route = r.integrationId && r.bankAccountId
+      ? byPair.get(`${r.integrationId}|${r.bankAccountId}`)
+      : undefined;
+    return {
+      id: r.id,
+      date: iso(r.date),
+      amountCents: r.amountCents,
+      type: r.type as TransactionType,
+      description: r.description,
+      vendor: r.vendor,
+      bankAccountName: route?.name ?? null,
+      bankAccountMask: route?.mask ?? null,
+    };
+  });
+  return { items, total: items.length };
+}
+
+/**
+ * Say which side an inbox row belongs to: it is imported on that side through the
+ * ordinary bank-import path (so it lands pending_review, never confirmed), the
+ * route is recorded as the user's own call (reason null, which clears the
+ * "why did this land here" chip), and the vendor is remembered for that side.
+ */
+export async function routeBankInboxItem(
+  accountId: string,
+  id: string,
+  side: 'rental' | 'home',
+  actor: AuditActor = 'user',
+): Promise<RouteBankInboxItemResponse> {
+  const rental = await rentalAccountIdOf(accountId);
+  const row = await prisma.unroutedBankTransaction.findFirst({
+    where: { id, parentAccountId: rental },
+  });
+  if (!row) throw new NotFoundError('bank inbox item', id);
+  const target = side === 'home' ? await homeSpaceIdOf(rental) : rental;
+  if (!target) throw new BadRequestError('set up Home first');
+  const { outcome, id: createdId } = await createBankTransaction(
+    target,
+    {
+      externalId: row.externalId,
+      bankAccountId: row.bankAccountId,
+      date: row.date,
+      amountCents: row.amountCents,
+      type: row.type as PlaidBankTransaction['type'],
+      description: row.description,
+      vendor: row.vendor,
+    },
+    actor,
+  );
+  let transactionId = createdId;
+  if (outcome === 'skipped' || !transactionId) {
+    // The side already held this bank transaction — route to the row it made.
+    const existing = await prisma.transaction.findFirst({
+      where: { accountId: target, externalId: row.externalId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError('transaction', row.externalId);
+    transactionId = existing.id;
+  }
+  await recordImportRoute(rental, row.externalId, target, 'user');
+  await learnVendorRoute(rental, { vendor: row.vendor, description: row.description }, side);
+  await prisma.unroutedBankTransaction.delete({ where: { id: row.id } });
+  await writeAudit(target, {
+    actor,
+    action: 'bank_inbox.routed',
+    entityType: 'transaction',
+    entityId: transactionId,
+    detail: { externalId: row.externalId, side },
+  });
+  return { transactionId, routedTo: side };
 }

@@ -12,6 +12,7 @@ import { HomeProfilePage } from './pages/HomeProfilePage';
 import { MaintenancePage } from './pages/MaintenancePage';
 import { Money } from './pages/Money';
 import { MoneyReview } from './pages/MoneyReview';
+import { WhichSidePage } from './pages/WhichSidePage';
 import { NotFound } from './pages/NotFound';
 import { OAuthConsent } from './pages/OAuthConsent';
 import { PrivacyPolicy } from './pages/PrivacyPolicy';
@@ -141,6 +142,9 @@ export const router = createBrowserRouter([
       { path: 'money', element: <Money /> },
       { path: 'money/new', element: <AddTransaction /> },
       { path: 'money/review', element: <MoneyReview /> },
+      // No side wrapper: the shared inbox is the same list from either side,
+      // and routing a row is what moves it between them.
+      { path: 'which-side', element: <WhichSidePage /> },
       {
         path: 'rent',
         element: (

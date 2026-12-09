@@ -19,6 +19,7 @@ import type {
   BankAccountSide,
   BankDiscrepancyListResponse,
   BankDiscrepancyResolution,
+  BankInboxResponse,
   Category,
   CreateCategoryInput,
   ConfirmAllReviewResponse,
@@ -96,6 +97,8 @@ import type {
   ReportTypeInfo,
   ReviewQueueFilter,
   ReviewQueueResponse,
+  RouteBankInboxItemInput,
+  RouteBankInboxItemResponse,
   SendRemindersInput,
   SendRemindersResponse,
   StripeFcSessionResponse,
@@ -779,7 +782,12 @@ export function useMoveTransaction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.post<MoveTransactionResponse>(`/transactions/${id}/move`, {}),
-    onSuccess: () => invalidateFinancials(qc),
+    onSuccess: () => {
+      invalidateFinancials(qc);
+      // A move takes a row off one side's shared inbox and onto the other
+      // side's review queue, so the inbox count changes with it.
+      void qc.invalidateQueries({ queryKey: ['bank-inbox'] });
+    },
   });
 }
 
@@ -848,6 +856,9 @@ export function useImportTransactions() {
       void qc.invalidateQueries({ queryKey: ['integrations'] });
       // A sync records the bank accounts it saw (Settings → Bank, PLAN-MYHOME §5a).
       void qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+      // Imported rows from a shared account can land in the inbox awaiting a
+      // side, so the "Which side?" count is derived from this same sync.
+      void qc.invalidateQueries({ queryKey: ['bank-inbox'] });
     },
   });
 }
@@ -1544,5 +1555,32 @@ export function useSetBankAccountSide() {
     mutationFn: ({ id, side }: { id: string; side: BankAccountSide }) =>
       api.put<BankAccount>(`/bank-accounts/${id}`, { side }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['bank-accounts'] }),
+  });
+}
+
+// A shared account's rows arrive on neither side's ledger until the owner says
+// where they belong. GET /bank-inbox is owner-only and returns the same list
+// from either side, so this is one query rather than one per side.
+export function useBankInbox(enabled = true) {
+  return useQuery({
+    queryKey: ['bank-inbox'],
+    queryFn: () => api.get<BankInboxResponse>('/bank-inbox'),
+    staleTime: STALE_SHORT,
+    enabled,
+  });
+}
+
+/** POST /bank-inbox/:id/route — creates a pending_review row on the chosen
+ *  side. That's a ledger write, so it invalidates through the same helper as
+ *  every other money mutation (plus the inbox itself, whose count just dropped). */
+export function useRouteBankInboxItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, side }: RouteBankInboxItemInput & { id: string }) =>
+      api.post<RouteBankInboxItemResponse>(`/bank-inbox/${id}/route`, { side }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['bank-inbox'] });
+      invalidateFinancials(qc);
+    },
   });
 }

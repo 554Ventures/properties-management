@@ -5,6 +5,7 @@ import {
   TransactionStatusSchema,
   TransactionTypeSchema,
 } from '../enums';
+import { BankRouteReasonSchema } from './home';
 import { PeriodSchema } from './rent';
 
 // One category slice of a transaction split across multiple categories. The
@@ -69,6 +70,11 @@ export const TransactionSchema = z.object({
   // when the row isn't split). Optional in the contract only so consumers that
   // predate splits keep type-checking; every backend producer populates it.
   splits: z.array(TransactionSplitSchema).optional(),
+  // Home mode (PLAN-MYHOME §5a): set when the shared-account router placed this
+  // bank row on its side by a rule, so the review queue can offer "Routed to
+  // Home — wrong side?". Populated by GET /transactions/review only; null or
+  // absent everywhere else, and cleared once the owner moves the row.
+  sharedRouteReason: BankRouteReasonSchema.nullable().optional(),
 });
 
 // POST /transactions — if categoryId is omitted the response carries
