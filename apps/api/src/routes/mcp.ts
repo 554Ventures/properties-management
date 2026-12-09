@@ -10,11 +10,11 @@
 //
 // Authorization: the auth plugin has already resolved the bearer token to an
 // account + role + permissions, so writes are enabled here and then narrowed
-// by `deniedWriteTools` — the exact rule the chat agent applies, so a member
+// by `deniedTools` — the exact rule the chat agent applies, so a member
 // cannot reach through an AI client to a write their REST route would refuse.
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { FastifyInstance } from 'fastify';
-import { deniedWriteTools } from '../ai/tools';
+import { deniedTools } from '../ai/tools';
 import { createMcpServer } from '../mcp/index';
 
 // Per-account limit on MCP calls (deployment plan §4.5) — a connector can loop
@@ -33,7 +33,7 @@ export async function mcpRoutes(app: FastifyInstance): Promise<void> {
     const server = createMcpServer({
       accountId: req.accountId,
       allowWrites: true,
-      deniedTools: deniedWriteTools(req.userRole, req.userPermissions),
+      deniedTools: deniedTools(req.userRole, req.userPermissions, req.accountMode),
     });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

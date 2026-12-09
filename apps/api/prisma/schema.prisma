@@ -52,8 +52,18 @@ model Account {
   // DEFAULT_NOTIFICATION_PREFS. Used only in demo mode (no User rows);
   // Supabase-mode prefs live per User.
   notificationPrefsJson String    @default("{}")
+  // AccountType (@hearth/shared): 'rental' (the landlord books — every
+  // pre-existing account) or 'home' (a linked Home space for the house the
+  // owner lives in, docs/PLAN-MYHOME.md). Fixed at creation.
+  type                  String    @default("rental")
+  // Set only on a home space: the rental account it belongs to. @unique = at
+  // most one home space per account (v1). Cascade: erasing the rental account
+  // erases its home space with it.
+  parentAccountId       String?   @unique
   createdAt             DateTime  @default(now())
 
+  parentAccount          Account?               @relation("HomeSpace", fields: [parentAccountId], references: [id], onDelete: Cascade)
+  homeSpace              Account?               @relation("HomeSpace")
   properties             Property[]
   tenants                Tenant[]
   categories             Category[]
@@ -96,7 +106,10 @@ model OnboardingState {
 model User {
   id                      String    @id @default(cuid())
   accountId               String
-  supabaseUserId          String    @unique // Supabase Auth `sub` claim
+  // Supabase Auth `sub` claim. Unique per account, not globally: an owner has
+  // one User row in their rental account and one in its home space
+  // (docs/PLAN-MYHOME.md §3).
+  supabaseUserId          String
   email                   String
   role                    String    @default("owner") // UserRole (@hearth/shared): owner | member
   // MemberPermission[] (@hearth/shared) granted to a member — string-array JSON
@@ -116,6 +129,9 @@ model User {
   policyConsentVersion    String?
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([supabaseUserId, accountId])
+  @@index([supabaseUserId])
 }
 
 // Pending team invite (docs/WHATS_NEXT.md §4). The owner invites a teammate by

@@ -42,6 +42,7 @@ import {
   WorkOrderFilterSchema,
 } from '@hearth/shared';
 import type {
+  AccountMode,
   ContentBlock,
   InsightScope,
   LeaseStatus,
@@ -938,6 +939,52 @@ export function deniedWriteTools(role: UserRole, permissions: MemberPermission[]
       return area !== undefined && !permissions.includes(area);
     }),
   );
+}
+
+/**
+ * Tools that only make sense on the Rental side (docs/PLAN-MYHOME.md §5): a
+ * Home space has no units, tenants, leases, rent or late fees. Reads and
+ * writes alike — a Home-mode turn can't even look them up. A named set rather
+ * than a field on each entry so the rental tool definitions (and their prompt
+ * cache) stay byte-identical.
+ */
+export const RENTAL_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'list_tenants',
+  'get_tenant',
+  'get_unit',
+  'list_leases',
+  'get_lease',
+  'draft_lease_renewal',
+  'get_rent_status',
+  'list_open_charges',
+  'list_unlinked_deposits',
+  'create_unit',
+  'update_unit',
+  'create_tenant',
+  'update_tenant',
+  'create_lease',
+  'update_lease',
+  'renew_lease',
+  'terminate_lease',
+  'add_tenant_to_lease',
+  'remove_tenant_from_lease',
+  'unlink_rent_deposit',
+  'attribute_rent_deposit',
+  'record_rent_payment',
+  'apply_late_fee',
+  'send_rent_reminders',
+]);
+
+/** Every tool this caller may not run: the member's missing write grants, plus
+ *  the Rental-only set in Home mode. What chat and MCP both pass as `deniedTools`. */
+export function deniedTools(
+  role: UserRole,
+  permissions: MemberPermission[],
+  mode: AccountMode = 'rental',
+): Set<string> {
+  const denied = deniedWriteTools(role, permissions);
+  if (mode === 'home') for (const name of RENTAL_ONLY_TOOLS) denied.add(name);
+  return denied;
 }
 
 export function findRenderTool(name: string): RenderToolDef | undefined {

@@ -31,6 +31,7 @@ import {
   startOfDayInTz,
 } from '../lib/dates';
 import { NotFoundError, BadRequestError } from '../lib/errors';
+import { categoryScope } from '../lib/category-scope';
 import { prisma } from '../lib/prisma';
 import { isUniqueConstraintError } from '../lib/prisma-errors';
 import { formatUsd } from '@hearth/shared';
@@ -717,7 +718,7 @@ export async function recordPayment(
     'tenant';
   // Scoped like suggestCategory: never pick up another account's custom "Rent".
   const rentCategory = await prisma.category.findFirst({
-    where: { name: 'Rent', type: 'income', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Rent', type: 'income', ...(await categoryScope(accountId)) },
     orderBy: { isSystem: 'desc' },
   });
   // Cash-basis late-fee income (WS7): a deposit recorded when the base rent is
@@ -725,7 +726,7 @@ export async function recordPayment(
   // Line 3, same tax output as Rent). A blended single payment covering base +
   // fee together stays 'Rent'. Looked up the same account-scoped way as Rent.
   const lateFeeCategory = await prisma.category.findFirst({
-    where: { name: 'Late Fees', type: 'income', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Late Fees', type: 'income', ...(await categoryScope(accountId)) },
     orderBy: { isSystem: 'desc' },
   });
 
@@ -1168,7 +1169,7 @@ export async function findUnlinkedRentDeposits(
   if (open.length === 0) return { items: [], ambiguous: [] };
 
   const rentCategories = await prisma.category.findMany({
-    where: { name: 'Rent', type: 'income', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Rent', type: 'income', ...(await categoryScope(accountId)) },
     select: { id: true },
   });
   if (rentCategories.length === 0) return { items: [], ambiguous: [] };

@@ -40,6 +40,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       await chatService.sendMessage(req.accountId, req.params.id, input.text, reply, {
         role: req.userRole,
         permissions: req.userPermissions,
+        mode: req.accountMode,
       });
     },
   );
@@ -53,6 +54,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       await chatService.answerQuestion(req.accountId, req.params.id, answer, reply, {
         role: req.userRole,
         permissions: req.userPermissions,
+        mode: req.accountMode,
       });
     },
   );

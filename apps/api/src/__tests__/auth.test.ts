@@ -44,7 +44,7 @@ afterAll(async () => {
   resetAuthServiceCache();
   // Remove accounts provisioned here so later test files see only seed data.
   await prisma.account.deleteMany({ where: { email: { endsWith: '@authtest.example' } } });
-  await prisma.account.deleteMany({ where: { email: { endsWith: '.invalid' } } });
+  await prisma.account.deleteMany({ where: { email: { endsWith: '@users.hearth.invalid' } } });
   await app.close();
 });
 
@@ -150,7 +150,7 @@ describe('supabase mode: provisioning', () => {
     expect(first.statusCode).toBe(200);
     expect(first.json()).toEqual([]); // fresh account, no seed data
 
-    const user = await prisma.user.findUnique({ where: { supabaseUserId: 'sub-new-user' } });
+    const user = await prisma.user.findFirst({ where: { supabaseUserId: 'sub-new-user' } });
     expect(user).not.toBeNull();
     const account = await prisma.account.findUnique({ where: { id: user!.accountId } });
     expect(account?.email).toBe('pat.moss@authtest.example');
@@ -177,7 +177,7 @@ describe('supabase mode: provisioning', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().length).toBeGreaterThan(0); // sees the seeded portfolio
 
-    const user = await prisma.user.findUnique({ where: { supabaseUserId: 'sub-demo-claim' } });
+    const user = await prisma.user.findFirst({ where: { supabaseUserId: 'sub-demo-claim' } });
     const demo = await prisma.account.findUnique({ where: { email: DEMO_EMAIL } });
     expect(user?.accountId).toBe(demo?.id);
   });
@@ -201,7 +201,7 @@ describe('supabase mode: provisioning', () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(200);
-    const user = await prisma.user.findUnique({ where: { supabaseUserId: 'sub-phone-only' } });
+    const user = await prisma.user.findFirst({ where: { supabaseUserId: 'sub-phone-only' } });
     expect(user?.email).toBe('sub-phone-only@users.hearth.invalid');
   });
 });
@@ -229,7 +229,7 @@ describe('policy consent capture (docs/SECURITY_PRIVACY_AUDIT.md §B5)', () => {
     expect(body.policyVersion).toBe('2026-07-09');
     expect(body.acceptedAt).toBeTruthy();
 
-    const user = await prisma.user.findUnique({ where: { supabaseUserId: 'sub-consent-user' } });
+    const user = await prisma.user.findFirst({ where: { supabaseUserId: 'sub-consent-user' } });
     expect(user?.policyConsentVersion).toBe('2026-07-09');
     expect(user?.policyConsentAcceptedAt).not.toBeNull();
   });

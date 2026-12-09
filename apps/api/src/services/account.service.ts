@@ -1,12 +1,13 @@
 // Account deletion / data erasure (docs/SECURITY_PRIVACY_AUDIT.md §B2):
 //   1. requestDeletion — starts a short, cancellable grace window.
 //   2. cancelDeletion — recovers the account with no data loss.
-//   3. hardDeleteAccount — irreversible: purges stored Document bytes, deletes
-//      the Supabase Auth identity, writes a DeletionLog proof record, then
-//      deletes the Account row (Prisma cascades every child row per
-//      schema.prisma's onDelete: Cascade — Property/Unit/Lease/LeaseTenant/
-//      RentPayment/Tenant/Transaction/Category/Report/Insight/ChatSession/
-//      ChatMessage/Integration/AuditLog/User/Document metadata).
+//   3. hardDeleteAccount — irreversible: erases its home space first, then purges stored
+//      Document bytes, deletes the Supabase Auth identity, writes a
+//      DeletionLog proof record, then deletes the Account row (Prisma
+//      cascades every child row per schema.prisma's onDelete: Cascade —
+//      Property/Unit/Lease/LeaseTenant/RentPayment/Tenant/Transaction/
+//      Category/Report/Insight/ChatSession/ChatMessage/Integration/AuditLog/
+//      User/Document metadata).
 //   4. processScheduledDeletions — the daily-scheduler sweep that calls #3
 //      once a request's grace period has elapsed.
 import type { AccountSettings } from '@hearth/shared';
@@ -102,9 +103,19 @@ export async function cancelDeletion(accountId: string): Promise<void> {
 export async function hardDeleteAccount(accountId: string): Promise<void> {
   const account = await prisma.account.findUnique({
     where: { id: accountId },
-    include: { users: true, documents: { select: { storageKey: true } } },
+    include: {
+      users: true,
+      documents: { select: { storageKey: true } },
+      homeSpace: { select: { id: true } },
+    },
   });
   if (!account) throw new NotFoundError('account', accountId);
+
+  // A rental account's home space goes with it (PLAN-MYHOME §8): erase it
+  // first so its stored Document bytes are purged and it gets its own
+  // DeletionLog proof. Its User rows share the rental side's Supabase
+  // identities, which the rental pass below deletes.
+  if (account.homeSpace) await hardDeleteAccount(account.homeSpace.id);
 
   const storage = createStorageAdapter();
   for (const doc of account.documents) {
@@ -116,14 +127,18 @@ export async function hardDeleteAccount(accountId: string): Promise<void> {
     }
   }
 
-  for (const user of account.users) {
-    try {
-      await deleteSupabaseAuthUser(user.supabaseUserId);
-    } catch (err) {
-      console.error(
-        `[account] Supabase auth user delete failed for ${user.supabaseUserId} (continuing)`,
-        err,
-      );
+  // A home space's users are the same identities as its rental account's,
+  // deleted on the rental pass — only the rental side deletes Supabase users.
+  if (account.type === 'rental') {
+    for (const user of account.users) {
+      try {
+        await deleteSupabaseAuthUser(user.supabaseUserId);
+      } catch (err) {
+        console.error(
+          `[account] Supabase auth user delete failed for ${user.supabaseUserId} (continuing)`,
+          err,
+        );
+      }
     }
   }
 

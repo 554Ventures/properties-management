@@ -1,10 +1,14 @@
 import { CreateUnitInputSchema, UpdateUnitInputSchema } from '@hearth/shared';
 import type { FastifyInstance } from 'fastify';
-import { requirePermission } from '../lib/authz';
+import { requireMode, requirePermission } from '../lib/authz';
 import { parseBody } from '../plugins/zod-validation';
 import * as unitService from '../services/unit.service';
 
 export async function unitsRoutes(app: FastifyInstance): Promise<void> {
+  // Rental-only (docs/PLAN-MYHOME.md §5): a Home space has no units, tenants,
+  // leases or rent.
+  app.addHook('preHandler', requireMode('rental'));
+
   // Units are part of property management → same 'properties' grant.
   const needsProperties = { preHandler: requirePermission('properties') };
 

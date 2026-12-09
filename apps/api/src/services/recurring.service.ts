@@ -36,6 +36,7 @@ import {
 import type { RecurringTemplate as DbRecurringTemplate } from '@prisma/client';
 import { iso, isoOrNull, wallClockParts } from '../lib/dates';
 import { BadRequestError, NotFoundError } from '../lib/errors';
+import { categoryScope } from '../lib/category-scope';
 import { prisma } from '../lib/prisma';
 import { occurrenceInstant, occurrenceOnOrAfter, occurrenceOnOrBefore } from '../lib/recurrence';
 import { accountTimezone } from './account.service';
@@ -138,7 +139,7 @@ async function assertTemplateValid(
   if (final.categoryId) {
     // System categories are shared; a custom one must be this account's.
     const category = await prisma.category.findFirst({
-      where: { id: final.categoryId, OR: [{ isSystem: true }, { accountId }] },
+      where: { id: final.categoryId, ...(await categoryScope(accountId)) },
       select: { id: true },
     });
     if (!category) throw new NotFoundError('category', final.categoryId);

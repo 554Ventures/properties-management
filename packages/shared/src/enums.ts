@@ -237,3 +237,14 @@ export const DocumentTypeSchema = z.enum([
   'other',
 ]);
 export type DocumentType = z.infer<typeof DocumentTypeSchema>;
+
+// An Account is either the landlord books ('rental', every pre-existing account)
+// or a linked Home space for the house the owner lives in
+// (docs/PLAN-MYHOME.md). Stored as a String column, fixed at creation.
+export const AccountTypeSchema = z.enum(['rental', 'home']);
+export type AccountType = z.infer<typeof AccountTypeSchema>;
+
+// The mode a request runs in, sent by the client in the `X-Account-Mode` header;
+// absent = 'rental'.
+export const AccountModeSchema = AccountTypeSchema;
+export type AccountMode = AccountType;

@@ -12,6 +12,7 @@ import { dashboardRoutes } from './routes/dashboard';
 import { devicesRoutes } from './routes/devices';
 import { documentsRoutes } from './routes/documents';
 import { feedbackRoutes } from './routes/feedback';
+import { homeRoutes } from './routes/home';
 import { insightsRoutes } from './routes/insights';
 import { internalRoutes } from './routes/internal';
 import { leasesRoutes } from './routes/leases';
@@ -108,6 +109,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
       await api.register(insightsRoutes);
       await api.register(dashboardRoutes);
       await api.register(settingsRoutes);
+      await api.register(homeRoutes);
       await api.register(teamRoutes);
       await api.register(devicesRoutes);
       await api.register(feedbackRoutes);

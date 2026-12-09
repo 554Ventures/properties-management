@@ -8,7 +8,7 @@ import {
 } from '@hearth/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requirePermission } from '../lib/authz';
+import { requireMode, requirePermission } from '../lib/authz';
 import { parseBody, parseQuery } from '../plugins/zod-validation';
 import * as leaseService from '../services/lease.service';
 import * as rentService from '../services/rent.service';
@@ -16,6 +16,10 @@ import * as rentService from '../services/rent.service';
 const LeaseListQuerySchema = z.object({ status: LeaseStatusSchema.optional() });
 
 export async function leasesRoutes(app: FastifyInstance): Promise<void> {
+  // Rental-only (docs/PLAN-MYHOME.md §5): a Home space has no units, tenants,
+  // leases or rent.
+  app.addHook('preHandler', requireMode('rental'));
+
   // Leases are part of tenant management → same 'tenants' grant.
   const needsTenants = { preHandler: requirePermission('tenants') };
 

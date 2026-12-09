@@ -45,6 +45,7 @@ import {
   NotFoundError,
   PlaidNotConnectedError,
 } from '../lib/errors';
+import { categoryScope } from '../lib/category-scope';
 import { prisma } from '../lib/prisma';
 import { isUniqueConstraintError } from '../lib/prisma-errors';
 import { NON_RENTAL_INCOME_CATEGORY, NON_RENTAL_INCOME_RULES } from '../lib/schedule-e';
@@ -313,7 +314,7 @@ export async function suggestCategory(
     where: {
       name: pick.categoryName,
       type: partialTxn.type,
-      OR: [{ isSystem: true }, { accountId }],
+      ...(await categoryScope(accountId)),
     },
   });
   if (!category) return null;
@@ -510,7 +511,7 @@ async function matchMortgageId(
  */
 async function mortgageInterestCategoryId(accountId: string): Promise<string | null> {
   const category = await prisma.category.findFirst({
-    where: { name: 'Mortgage Interest', type: 'expense', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Mortgage Interest', type: 'expense', ...(await categoryScope(accountId)) },
     orderBy: { isSystem: 'desc' },
   });
   return category?.id ?? null;
@@ -966,7 +967,7 @@ async function assertSplitLinesValid(
 ): Promise<void> {
   const categoryIds = [...new Set(lines.map((s) => s.categoryId))];
   const categories = await prisma.category.findMany({
-    where: { id: { in: categoryIds }, OR: [{ isSystem: true }, { accountId }] },
+    where: { id: { in: categoryIds }, ...(await categoryScope(accountId)) },
     select: { id: true, type: true },
   });
   const byId = new Map(categories.map((c) => [c.id, c]));
@@ -1573,13 +1574,13 @@ async function confirmWithRentLink(
   }
   // Scoped like suggestCategory: never pick up another account's custom "Rent".
   const rentCategory = await prisma.category.findFirst({
-    where: { name: 'Rent', type: 'income', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Rent', type: 'income', ...(await categoryScope(accountId)) },
     orderBy: { isSystem: 'desc' },
   });
   // A deposit linked when the base rent is already covered is pure fee money →
   // 'Late Fees' (WS7); a blended one covering base + fee stays 'Rent'.
   const lateFeeCategory = await prisma.category.findFirst({
-    where: { name: 'Late Fees', type: 'income', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Late Fees', type: 'income', ...(await categoryScope(accountId)) },
     orderBy: { isSystem: 'desc' },
   });
   // Bank deposits link with method 'bank'; a manually logged income row that
@@ -1825,7 +1826,7 @@ export async function scanReceipt(
   log?: UsageLog,
 ): Promise<ReceiptScanResponse> {
   const categories = await prisma.category.findMany({
-    where: { type: 'expense', OR: [{ isSystem: true }, { accountId }] },
+    where: { type: 'expense', ...(await categoryScope(accountId)) },
     select: { id: true, name: true },
   });
   const properties = await prisma.property.findMany({

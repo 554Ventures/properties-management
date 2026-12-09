@@ -106,14 +106,14 @@ afterAll(async () => {
   delete process.env.SUPABASE_JWT_SECRET;
   resetAuthServiceCache();
   await prisma.account.deleteMany({ where: { email: { endsWith: '@teamtest.example' } } });
-  await prisma.account.deleteMany({ where: { email: { endsWith: '.invalid' } } });
+  await prisma.account.deleteMany({ where: { email: { endsWith: '@users.hearth.invalid' } } });
   await app.close();
 });
 
 describe('invite → join → seat cap', () => {
   it('invites by email, joins the same account on first login, then caps at 2 seats', async () => {
     const ownerToken = await provision('team-owner-1', 'owner1@teamtest.example');
-    const ownerUser = await prisma.user.findUniqueOrThrow({
+    const ownerUser = await prisma.user.findFirstOrThrow({
       where: { supabaseUserId: 'team-owner-1' },
     });
 
@@ -138,7 +138,7 @@ describe('invite → join → seat cap', () => {
 
     // The teammate signs in with the invited email → joins the SAME account.
     await provision('team-member-1', 'member1@teamtest.example');
-    const memberUser = await prisma.user.findUniqueOrThrow({
+    const memberUser = await prisma.user.findFirstOrThrow({
       where: { supabaseUserId: 'team-member-1' },
     });
     expect(memberUser.accountId).toBe(ownerUser.accountId);
@@ -172,7 +172,7 @@ describe('permission enforcement', () => {
       payload: { email: 'member3@teamtest.example', permissions: ['rent'] },
     });
     const memberToken = await provision('team-member-3', 'member3@teamtest.example');
-    const memberUser = await prisma.user.findUniqueOrThrow({
+    const memberUser = await prisma.user.findFirstOrThrow({
       where: { supabaseUserId: 'team-member-3' },
     });
 
@@ -300,7 +300,7 @@ describe('permission enforcement', () => {
 describe('remove & revoke are audited', () => {
   it('removes a member and revokes an invite, both attributed to the user', async () => {
     const ownerToken = await provision('team-owner-4', 'owner4@teamtest.example');
-    const ownerUser = await prisma.user.findUniqueOrThrow({
+    const ownerUser = await prisma.user.findFirstOrThrow({
       where: { supabaseUserId: 'team-owner-4' },
     });
 
@@ -312,7 +312,7 @@ describe('remove & revoke are audited', () => {
       payload: { email: 'member5@teamtest.example', permissions: ['money'] },
     });
     await provision('team-member-5', 'member5@teamtest.example');
-    const memberUser = await prisma.user.findUniqueOrThrow({
+    const memberUser = await prisma.user.findFirstOrThrow({
       where: { supabaseUserId: 'team-member-5' },
     });
 

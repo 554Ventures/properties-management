@@ -11,6 +11,7 @@ import type {
 import type { Contractor as DbContractor, Transaction as DbTransaction } from '@prisma/client';
 import { addDays, iso, isoOrNull } from '../lib/dates';
 import { NotFoundError } from '../lib/errors';
+import { categoryScope } from '../lib/category-scope';
 import { prisma } from '../lib/prisma';
 import { writeAudit, type AuditActor } from './audit.service';
 import * as transactionService from './transaction.service';
@@ -208,7 +209,7 @@ export async function logJob(
   // match either system or account-owned rows (same pattern as
   // transaction.service.ts's suggestCategory), not just this account.
   const repairsCategory = await prisma.category.findFirst({
-    where: { name: 'Repairs', type: 'expense', OR: [{ isSystem: true }, { accountId }] },
+    where: { name: 'Repairs', type: 'expense', ...(await categoryScope(accountId)) },
   });
   const created = await transactionService.create(
     accountId,

@@ -23,6 +23,7 @@ import { occurrenceOnOrBefore } from '../src/lib/recurrence';
 import { slugify } from '../src/lib/strings';
 import * as contractorService from '../src/services/contractor.service';
 import { sanitizeFilename } from '../src/services/document.service';
+import * as homeSpaceService from '../src/services/home-space.service';
 import * as insightService from '../src/services/insight.service';
 import * as mortgageService from '../src/services/mortgage.service';
 import * as valuationService from '../src/services/valuation.service';
@@ -76,6 +77,13 @@ import {
   WORK_ORDER_SCHEDULED_TITLE,
   expectedInsightDedupeKeys,
   type SeedExpenseSpec,
+  DEMO_HOME_ADDRESS,
+  DEMO_HOME_MORTGAGE_BALANCE_CENTS,
+  DEMO_HOME_MORTGAGE_LENDER,
+  DEMO_HOME_MORTGAGE_ORIGINAL_CENTS,
+  DEMO_HOME_MORTGAGE_RATE_MILLI_PCT,
+  DEMO_HOME_PURCHASE_CENTS,
+  DEMO_HOME_VALUATION_CENTS,
 } from './seed-constants';
 
 function assertEq(actual: number, expected: number, label: string): void {
@@ -777,10 +785,53 @@ async function main(): Promise<void> {
     );
   }
 
+  // ── the demo home space (PLAN-MYHOME sprint 1): the house the demo
+  // landlord lives in, so demo mode can exercise Home mode. Created AFTER the
+  // rental self-checks and entirely on its own accountId.
+  const { homeSpace } = await homeSpaceService.createHomeSpace(account.id, null, 'system');
+  const homeAsOf = monthStartInTz(addMonthsToPeriod(period, -2), DEMO_TIMEZONE);
+  const homeProperty = await prisma.property.create({
+    data: {
+      accountId: homeSpace.id,
+      nickname: 'Our house',
+      ...DEMO_HOME_ADDRESS,
+      acquisitionDate: new Date(Date.UTC(nowParts.year - 1, 5, 20)),
+      acquisitionCostCents: DEMO_HOME_PURCHASE_CENTS,
+    },
+  });
+  await prisma.mortgage.create({
+    data: {
+      accountId: homeSpace.id,
+      propertyId: homeProperty.id,
+      lender: DEMO_HOME_MORTGAGE_LENDER,
+      balanceCents: DEMO_HOME_MORTGAGE_BALANCE_CENTS,
+      balanceAsOfDate: homeAsOf,
+      originalPrincipalCents: DEMO_HOME_MORTGAGE_ORIGINAL_CENTS,
+      startDate: new Date(Date.UTC(nowParts.year - 1, 5, 20)),
+      interestRateMilliPct: DEMO_HOME_MORTGAGE_RATE_MILLI_PCT,
+      escrowNote: 'Property tax and homeowners insurance are escrowed.',
+    },
+  });
+  await prisma.propertyValuation.create({
+    data: {
+      accountId: homeSpace.id,
+      propertyId: homeProperty.id,
+      valueCents: DEMO_HOME_VALUATION_CENTS,
+      asOfDate: homeAsOf,
+      source: 'owner_estimate',
+      notes: 'Owner estimate from recent sales on the street.',
+    },
+  });
+  assertEq(
+    await prisma.property.count({ where: { accountId: account.id } }),
+    SEED_PROPERTIES.length,
+    'rental property count after the home space',
+  );
+
   console.log(
     `Seeded demo account ${DEMO_EMAIL}: ${SEED_PROPERTIES.length} properties, ${TOTAL_UNITS} units, ` +
       `period ${period} (Okafor ${OKAFOR_DAYS_LATE}d late, Park ${PARK_DAYS_LATE}d late), 4 insights, 1 monthly review, ` +
-      `1 mortgage + 1 valuation + 1 recurring payment template (stamped ${stampedOccurrence}) on ${mapleSpec.addressLine1}.`,
+      `1 mortgage + 1 valuation + 1 recurring payment template (stamped ${stampedOccurrence}) on ${mapleSpec.addressLine1}. Home space: ${DEMO_HOME_ADDRESS.addressLine1} with 1 mortgage + 1 valuation.`,
   );
 }
 

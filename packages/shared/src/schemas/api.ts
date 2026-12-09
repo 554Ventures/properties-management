@@ -18,6 +18,9 @@ export * from './account';
 // Team / multi-user account (members, invites, per-member permissions)
 export * from './team';
 
+// Home mode — the linked Home space of an account
+export * from './home';
+
 // Privacy Policy / ToS consent capture
 export * from './consent';
 
