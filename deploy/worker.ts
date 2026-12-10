@@ -2,7 +2,7 @@
 // web bundle as static assets, routes /api/* to the Fastify container, and
 // fires the daily-jobs cron against the container's guarded internal
 // endpoint. Config lives in wrangler.jsonc at the repo root.
-import { Container, getContainer } from '@cloudflare/containers';
+import { Container } from '@cloudflare/containers';
 import { env } from 'cloudflare:workers';
 
 // `cloudflare:workers` types env against the wrangler-generated global Env,
@@ -74,6 +74,23 @@ export class HearthApi extends Container<Env> {
   });
 }
 
+// The single API container instance, pinned next to the database. A Durable
+// Object (and the container behind it) is placed where it is first created and
+// stays there: the original instance, named 'api', landed in Singapore (SIN)
+// while Supabase Postgres is in us-east-1, so every Prisma query crossed the
+// Pacific (~3s median response time, 2026-12-10). `locationHint` only applies
+// when an instance is first created, so a new name was needed to take effect.
+// Renaming the instance again creates a fresh one. Keep the hint pointed at
+// the database's region.
+const API_CONTAINER_NAME = 'api-enam';
+const API_CONTAINER_LOCATION: DurableObjectLocationHint = 'enam';
+
+function apiContainer(env: Env): DurableObjectStub<HearthApi> {
+  return env.HEARTH_API.get(env.HEARTH_API.idFromName(API_CONTAINER_NAME), {
+    locationHint: API_CONTAINER_LOCATION,
+  });
+}
+
 interface Env {
   HEARTH_API: DurableObjectNamespace<HearthApi>;
   ASSETS: Fetcher;
@@ -118,13 +135,13 @@ export default {
     ) {
       // Single named instance — one warm container serves all API traffic
       // (instance sizing revisited after load testing; plan open item #2).
-      return getContainer(env.HEARTH_API, 'api').fetch(request);
+      return apiContainer(env).fetch(request);
     }
     return env.ASSETS.fetch(request);
   },
 
   async scheduled(_controller, env): Promise<void> {
-    const res = await getContainer(env.HEARTH_API, 'api').fetch(
+    const res = await apiContainer(env).fetch(
       new Request('http://hearth-api/api/v1/internal/run-daily-jobs', {
         method: 'POST',
         headers: { 'x-cron-secret': env.CRON_SECRET },
