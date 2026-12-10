@@ -42,7 +42,14 @@
       "image": "./apps/api/Dockerfile",
       "image_build_context": ".",
       "max_instances": 1,
-      "instance_type": "basic"
+      "instance_type": "basic",
+      // Run the container next to Supabase Postgres (us-east-1). Left
+      // unconstrained, it was scheduled in Singapore (SIN): every Prisma query
+      // crossed the Pacific, for a ~3s median response time (2026-12-10). The
+      // Worker's Durable Object locationHint ('enam', deploy/worker.ts) places
+      // only the Durable Object, not the container. Keep this matched to the
+      // database's region.
+      "constraints": { "regions": ["ENAM"] }
     }
   ],
   "durable_objects": {
