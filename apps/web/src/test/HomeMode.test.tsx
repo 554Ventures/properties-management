@@ -7,6 +7,7 @@ import axe from 'axe-core';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
+import { HomeDisabledGuard } from '../components/shell/AppShell';
 import { SideNav } from '../components/shell/SideNav';
 import { ToastProvider } from '../components/ui/Toast';
 import { RentalOnly } from '../router';
@@ -33,6 +34,8 @@ Object.defineProperty(window, 'localStorage', {
 type Call = { url: string; method: string; mode: string | null };
 let calls: Call[];
 let role: 'owner' | 'member';
+let homeEnabled: boolean;
+let homeDisabled403: boolean;
 
 function stubFetch() {
   vi.stubGlobal(
@@ -40,16 +43,29 @@ function stubFetch() {
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
       calls.push({ url, method: init.method ?? 'GET', mode: headers.get('x-account-mode') });
+      if (homeDisabled403 && headers.get('x-account-mode') === 'home') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'home_disabled',
+              message: 'The Home side is turned off for this account.',
+            },
+          }),
+          { status: 403 },
+        );
+      }
       const body = url.endsWith('/settings/me')
         ? { role, permissions: [] }
-        : url.endsWith('/home/space')
-          ? {
-              id: 'h1',
-              parentAccountId: 'a1',
-              name: 'My Home',
-              createdAt: '2026-12-09T00:00:00.000Z',
-            }
-          : {};
+        : url.endsWith('/settings/account')
+          ? { homeEnabled }
+          : url.endsWith('/home/space')
+            ? {
+                id: 'h1',
+                parentAccountId: 'a1',
+                name: 'My Home',
+                createdAt: '2026-12-09T00:00:00.000Z',
+              }
+            : {};
       return new Response(JSON.stringify(body), { status: 200 });
     }),
   );
@@ -58,6 +74,8 @@ function stubFetch() {
 beforeEach(() => {
   calls = [];
   role = 'owner';
+  homeEnabled = true;
+  homeDisabled403 = false;
   window.localStorage.removeItem(ACCOUNT_MODE_STORAGE_KEY);
   resetAccountModeForTests();
   stubFetch();
@@ -154,11 +172,42 @@ describe('Rental | Home switch', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Account side' })).toBeNull());
   });
 
+  it('hides the switch on the Rental side while the Home tab is off', async () => {
+    homeEnabled = false;
+    renderNav();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/settings/account'))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Account side' })).toBeNull());
+  });
+
   it('has no axe violations', async () => {
     const { container } = renderNav();
     await screen.findByRole('group', { name: 'Account side' });
     const results = await axe.run(container);
     expect(results.violations).toEqual([]);
+  });
+});
+
+describe('Home tab turned off', () => {
+  it('sends a stale Home side back to Rental', async () => {
+    homeDisabled403 = true;
+    setAccountMode('home');
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/money']}>
+            <HomeDisabledGuard />
+            <Routes>
+              <Route path="/" element={<p>dashboard page</p>} />
+              <Route path="/money" element={<p>money page</p>} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('dashboard page');
+    expect(getAccountMode()).toBe('rental');
   });
 });
 

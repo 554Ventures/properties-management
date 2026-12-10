@@ -179,6 +179,7 @@ function requestedPaths(fetchMock: FetchMock) {
 function inboxRoutes(body: BankInboxResponse, me = ownerMe): RouteFixture[] {
   return [
     { method: 'GET', path: '/api/v1/settings/me', body: me },
+    { method: 'GET', path: '/api/v1/settings/account', body: { homeEnabled: true } },
     { method: 'GET', path: '/api/v1/bank-inbox', body },
     {
       method: 'POST',
@@ -269,7 +270,9 @@ describe('Which side? inbox', () => {
     expect(
       screen.getByRole('button', { name: 'Send ZELLE FROM J SMITH to Rental' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send ZELLE FROM J SMITH to Home' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Send ZELLE FROM J SMITH to Home' }),
+    ).toBeInTheDocument();
   });
 
   it('sends a row to Home and confirms it in a toast', async () => {

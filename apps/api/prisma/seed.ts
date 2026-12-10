@@ -121,6 +121,7 @@ async function main(): Promise<void> {
       timezone: DEMO_TIMEZONE,
       taxRatePct: DEMO_TAX_RATE_PCT,
       graceDays: DEMO_GRACE_DAYS,
+      homeEnabled: true,
     },
   });
   const categoryIds = new Map<string, string>();

@@ -21,6 +21,7 @@ import { HttpError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { mcpResourceMetadataUrl } from '../lib/public-url';
 import { resolveAccountForIdentity } from '../services/auth.service';
+import { assertHomeSpaceEnabled } from '../services/home-space.service';
 import { DEMO_EMAIL } from '../../prisma/seed-constants';
 
 declare module 'fastify' {
@@ -73,6 +74,13 @@ export async function getDemoHomeAccountId(): Promise<string> {
   }
   cachedHomeAccountId = home.id;
   return home.id;
+}
+
+/** A Home-mode account id, refused with 403 home_disabled when the owner has
+ *  the Home side turned off. Checked on every call (not cached). */
+export async function homeAccountIdOrRefuse(homeAccountId: string): Promise<string> {
+  await assertHomeSpaceEnabled(homeAccountId);
+  return homeAccountId;
 }
 
 /** Test helper: forget the cached account id (seed re-runs create a new one). */
@@ -181,6 +189,7 @@ export function registerAuth(app: FastifyInstance): void {
       }
       const email = typeof payload.email === 'string' ? payload.email : undefined;
       const identity = await resolveAccountForIdentity(payload.sub, email, mode);
+      if (mode === 'home') await assertHomeSpaceEnabled(identity.accountId);
       req.accountId = identity.accountId;
       req.authSubject = { sub: payload.sub, email };
       req.userId = identity.userId;
@@ -193,7 +202,10 @@ export function registerAuth(app: FastifyInstance): void {
     if (token && req.headers.authorization !== `Bearer ${token}`) {
       return unauthorized(req, reply, 'Missing or invalid bearer token');
     }
-    req.accountId = mode === 'home' ? await getDemoHomeAccountId() : await getDemoAccountId();
+    req.accountId =
+      mode === 'home'
+        ? await homeAccountIdOrRefuse(await getDemoHomeAccountId())
+        : await getDemoAccountId();
     req.userId = null;
     // Demo mode: no User row → the single operator is an owner with everything.
     req.userRole = 'owner';
@@ -215,8 +227,12 @@ export async function resolveRequestSpace(
   }
   if (req.authSubject) {
     const identity = await resolveAccountForIdentity(req.authSubject.sub, req.authSubject.email, mode);
+    if (mode === 'home') await assertHomeSpaceEnabled(identity.accountId);
     return { accountId: identity.accountId, role: identity.role, permissions: identity.permissions };
   }
-  const accountId = mode === 'home' ? await getDemoHomeAccountId() : await getDemoAccountId();
+  const accountId =
+    mode === 'home'
+      ? await homeAccountIdOrRefuse(await getDemoHomeAccountId())
+      : await getDemoAccountId();
   return { accountId, role: 'owner', permissions: [...ALL_MEMBER_PERMISSIONS] };
 }

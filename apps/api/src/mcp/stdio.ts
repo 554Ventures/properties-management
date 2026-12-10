@@ -9,7 +9,7 @@
 import { ALL_MEMBER_PERMISSIONS } from '@hearth/shared';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { deniedTools } from '../ai/tools';
-import { getDemoAccountId, getDemoHomeAccountId } from '../plugins/auth';
+import { getDemoAccountId, getDemoHomeAccountId, homeAccountIdOrRefuse } from '../plugins/auth';
 import { createMcpServer } from './index';
 
 const accountId = await getDemoAccountId();
@@ -19,7 +19,8 @@ const server = createMcpServer({
   allowWrites,
   // `mode: 'home'` reaches the demo account's Home space as its owner.
   resolveSpace: async (mode) => ({
-    accountId: mode === 'home' ? await getDemoHomeAccountId() : accountId,
+    accountId:
+      mode === 'home' ? await homeAccountIdOrRefuse(await getDemoHomeAccountId()) : accountId,
     deniedTools: deniedTools('owner', [...ALL_MEMBER_PERMISSIONS], mode),
   }),
 });

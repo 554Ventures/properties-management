@@ -64,6 +64,7 @@ const account: AccountSettings = {
   defaultLateFeeCents: 0,
   createdAt: '2025-01-01T00:00:00.000Z',
   deletionRequestedAt: null,
+  homeEnabled: true,
 };
 
 const connectedPlaidIntegration = {
@@ -97,7 +98,10 @@ interface RouteFixture {
 
 function makeFetch(routes: RouteFixture[]) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = String(input).replace(/^https?:\/\/[^/]+/, '').split('?')[0] ?? '';
+    const url =
+      String(input)
+        .replace(/^https?:\/\/[^/]+/, '')
+        .split('?')[0] ?? '';
     const method = (init?.method ?? 'GET').toUpperCase();
     const match = routes.find((r) => r.path === url && r.method === method);
     if (!match) {
@@ -167,7 +171,9 @@ describe('Settings integrations', () => {
       rules: { 'color-contrast': { enabled: false } }, // jsdom can't compute this
     });
     expect(
-      results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+      results.violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
     ).toEqual([]);
   });
 
@@ -209,9 +215,9 @@ describe('Settings integrations', () => {
 
     renderWithProviders(<Settings />);
 
-    const fcRow = (
-      await screen.findByText('Stripe Financial Connections (bank import)')
-    ).closest('li') as HTMLElement;
+    const fcRow = (await screen.findByText('Stripe Financial Connections (bank import)')).closest(
+      'li',
+    ) as HTMLElement;
     const note = await within(fcRow).findByText(
       /Last sync failed .*: The bank connection needs to be reauthorized\./,
     );
@@ -245,7 +251,11 @@ describe('Settings integrations', () => {
         path: '/api/v1/integrations/plaid/link-token',
         body: { linkToken: 'mock_link_token', mock: true },
       },
-      { method: 'POST', path: '/api/v1/integrations/plaid/exchange', body: connectedPlaidIntegration },
+      {
+        method: 'POST',
+        path: '/api/v1/integrations/plaid/exchange',
+        body: connectedPlaidIntegration,
+      },
     ]);
     vi.stubGlobal('fetch', fetchMock);
 
@@ -272,7 +282,11 @@ describe('Settings integrations', () => {
         path: '/api/v1/integrations/plaid/link-token',
         body: { linkToken: 'link-real-abc', mock: false },
       },
-      { method: 'POST', path: '/api/v1/integrations/plaid/exchange', body: connectedPlaidIntegration },
+      {
+        method: 'POST',
+        path: '/api/v1/integrations/plaid/exchange',
+        body: connectedPlaidIntegration,
+      },
     ]);
     vi.stubGlobal('fetch', fetchMock);
 
@@ -326,9 +340,9 @@ describe('Settings integrations', () => {
 
     renderWithProviders(<Settings />);
 
-    const fcRow = (
-      await screen.findByText('Stripe Financial Connections (bank import)')
-    ).closest('li') as HTMLElement;
+    const fcRow = (await screen.findByText('Stripe Financial Connections (bank import)')).closest(
+      'li',
+    ) as HTMLElement;
     fireEvent.click(within(fcRow).getByRole('button', { name: 'Connect' }));
 
     await waitFor(() => {
@@ -379,9 +393,9 @@ describe('Settings integrations', () => {
 
     renderWithProviders(<Settings />);
 
-    const fcRow = (
-      await screen.findByText('Stripe Financial Connections (bank import)')
-    ).closest('li') as HTMLElement;
+    const fcRow = (await screen.findByText('Stripe Financial Connections (bank import)')).closest(
+      'li',
+    ) as HTMLElement;
     fireEvent.click(within(fcRow).getByRole('button', { name: 'Connect' }));
 
     expect(
@@ -422,9 +436,9 @@ describe('Settings integrations', () => {
 
     renderWithProviders(<Settings />);
 
-    const fcRow = (
-      await screen.findByText('Stripe Financial Connections (bank import)')
-    ).closest('li') as HTMLElement;
+    const fcRow = (await screen.findByText('Stripe Financial Connections (bank import)')).closest(
+      'li',
+    ) as HTMLElement;
     fireEvent.click(within(fcRow).getByRole('button', { name: 'Connect' }));
 
     expect(
@@ -467,9 +481,9 @@ describe('Settings integrations', () => {
 
     renderWithProviders(<Settings />);
 
-    const fcRow = (
-      await screen.findByText('Stripe Financial Connections (bank import)')
-    ).closest('li') as HTMLElement;
+    const fcRow = (await screen.findByText('Stripe Financial Connections (bank import)')).closest(
+      'li',
+    ) as HTMLElement;
     fireEvent.click(within(fcRow).getByRole('button', { name: 'Connect' }));
 
     await waitFor(() => {
@@ -508,14 +522,16 @@ describe('Settings integrations', () => {
 
     renderWithProviders(<Settings />);
 
-    const fcRow = (
-      await screen.findByText('Stripe Financial Connections (bank import)')
-    ).closest('li') as HTMLElement;
+    const fcRow = (await screen.findByText('Stripe Financial Connections (bank import)')).closest(
+      'li',
+    ) as HTMLElement;
     fireEvent.click(within(fcRow).getByRole('button', { name: 'Connect' }));
 
     await waitFor(() => expect(collectAccountsMock).toHaveBeenCalled());
     expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes('/integrations/stripe_fc/complete')),
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/integrations/stripe_fc/complete'),
+      ),
     ).toBe(false);
   });
 });
@@ -552,10 +568,7 @@ describe('Settings account form — default late fee (WS7)', () => {
           (init as RequestInit | undefined)?.method === 'PATCH',
       );
       expect(call).toBeDefined();
-      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<
-        string,
-        unknown
-      >;
+      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<string, unknown>;
       expect(body.defaultLateFeeCents).toBe(7500);
     });
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
@@ -589,10 +602,7 @@ describe('Settings account form — default late fee (WS7)', () => {
           (init as RequestInit | undefined)?.method === 'PATCH',
       );
       expect(call).toBeDefined();
-      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<
-        string,
-        unknown
-      >;
+      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<string, unknown>;
       expect(body.defaultLateFeeCents).toBe(0);
     });
   });
@@ -601,7 +611,11 @@ describe('Settings account form — default late fee (WS7)', () => {
     // Auth mode, role owner: the form stays editable and Save is exposed, so
     // this covers the API-level 403 surfacing path (e.g. a permission change
     // mid-session) independent of the client-side owner gate below.
-    useAuthMock.mockReturnValue({ ...demoAuth, enabled: true, session: { user: { email: 'owner@example.com' } } });
+    useAuthMock.mockReturnValue({
+      ...demoAuth,
+      enabled: true,
+      session: { user: { email: 'owner@example.com' } },
+    });
     const fetchMock = makeFetch([
       { method: 'GET', path: '/api/v1/settings/account', body: account },
       { method: 'GET', path: '/api/v1/integrations', body: [] },
@@ -646,7 +660,11 @@ describe('Settings account form — default late fee (WS7)', () => {
   });
 
   it('a non-owner member sees the account form read-only, with an explanatory note (icon + text) and no Save button', async () => {
-    useAuthMock.mockReturnValue({ ...demoAuth, enabled: true, session: { user: { email: 'member@example.com' } } });
+    useAuthMock.mockReturnValue({
+      ...demoAuth,
+      enabled: true,
+      session: { user: { email: 'member@example.com' } },
+    });
     const fetchMock = makeFetch([
       { method: 'GET', path: '/api/v1/settings/account', body: account },
       { method: 'GET', path: '/api/v1/integrations', body: [] },
@@ -683,7 +701,9 @@ describe('Settings account form — default late fee (WS7)', () => {
       rules: { 'color-contrast': { enabled: false } }, // jsdom can't compute this
     });
     expect(
-      results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+      results.violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
     ).toEqual([]);
   });
 });
@@ -728,14 +748,105 @@ describe('Settings account form — grace period', () => {
           (init as RequestInit | undefined)?.method === 'PATCH',
       );
       expect(call).toBeDefined();
-      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<
-        string,
-        unknown
-      >;
+      const body = JSON.parse((call![1] as RequestInit).body as string) as Record<string, unknown>;
       expect(body.graceDays).toBe(5);
       expect(body.graceDaysBasis).toBe('calendar');
     });
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+  });
+});
+
+describe('Settings — Home tab', () => {
+  it('shows the Home tab checkbox reflecting the setting', async () => {
+    vi.stubGlobal(
+      'fetch',
+      makeFetch([
+        {
+          method: 'GET',
+          path: '/api/v1/settings/account',
+          body: { ...account, homeEnabled: true },
+        },
+        { method: 'GET', path: '/api/v1/integrations', body: [] },
+        {
+          method: 'GET',
+          path: '/api/v1/settings/me',
+          body: { userId: 'u-owner', role: 'owner', permissions: [] },
+        },
+      ]),
+    );
+
+    renderWithProviders(<Settings />);
+
+    const checkbox = await screen.findByRole('checkbox', { name: 'Show the Home tab' });
+    expect(checkbox).toBeChecked();
+  });
+
+  it('PATCHes homeEnabled when toggled', async () => {
+    const fetchMock = makeFetch([
+      {
+        method: 'GET',
+        path: '/api/v1/settings/account',
+        body: { ...account, homeEnabled: true },
+      },
+      { method: 'GET', path: '/api/v1/integrations', body: [] },
+      {
+        method: 'GET',
+        path: '/api/v1/settings/me',
+        body: { userId: 'u-owner', role: 'owner', permissions: [] },
+      },
+      {
+        method: 'PATCH',
+        path: '/api/v1/settings/account',
+        body: { ...account, homeEnabled: false },
+      },
+    ]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderWithProviders(<Settings />);
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Show the Home tab' }));
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url) === '/api/v1/settings/account' &&
+          (init as RequestInit | undefined)?.method === 'PATCH',
+      );
+      expect(call).toBeDefined();
+      expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ homeEnabled: false });
+    });
+  });
+
+  it('has no axe violations', async () => {
+    vi.stubGlobal(
+      'fetch',
+      makeFetch([
+        {
+          method: 'GET',
+          path: '/api/v1/settings/account',
+          body: { ...account, homeEnabled: true },
+        },
+        { method: 'GET', path: '/api/v1/integrations', body: [] },
+        {
+          method: 'GET',
+          path: '/api/v1/settings/me',
+          body: { userId: 'u-owner', role: 'owner', permissions: [] },
+        },
+      ]),
+    );
+
+    const { container } = renderWithProviders(<Settings />);
+
+    await screen.findByRole('checkbox', { name: 'Show the Home tab' });
+
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } }, // jsdom can't compute this
+    });
+    expect(
+      results.violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -780,7 +891,9 @@ describe('Settings notifications section (F2)', () => {
       rules: { 'color-contrast': { enabled: false } }, // jsdom can't compute this
     });
     expect(
-      results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+      results.violations.map(
+        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
     ).toEqual([]);
   });
 

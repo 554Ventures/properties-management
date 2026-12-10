@@ -46,6 +46,7 @@ export function toApiAccount(a: DbAccount): AccountSettings {
     defaultLateFeeCents: a.defaultLateFeeCents,
     createdAt: iso(a.createdAt),
     deletionRequestedAt: isoOrNull(a.deletionRequestedAt),
+    homeEnabled: a.homeEnabled,
   };
 }
 

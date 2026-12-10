@@ -34,7 +34,11 @@ beforeAll(async () => {
     data: { name: 'Solo Rental', email: 'solo@homesprint3.example' },
   });
   const routed = await prisma.account.create({
-    data: { name: 'Routed Rental', email: 'routed@homesprint3.example' },
+    data: {
+      name: 'Routed Rental',
+      email: 'routed@homesprint3.example',
+      homeEnabled: true,
+    },
   });
   soloId = solo.id;
   routedId = routed.id;

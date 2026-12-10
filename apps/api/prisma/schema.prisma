@@ -60,6 +60,10 @@ model Account {
   // most one home space per account (v1). Cascade: erasing the rental account
   // erases its home space with it.
   parentAccountId       String?   @unique
+  // Rental accounts only: whether the Home side (Rental | Home switch) is
+  // available. Opt-in. Turning it off hides and refuses every Home surface but
+  // keeps the home space and its data (home-space.service isHomeEnabled).
+  homeEnabled           Boolean   @default(false)
   createdAt             DateTime  @default(now())
 
   parentAccount            Account?                  @relation("HomeSpace", fields: [parentAccountId], references: [id], onDelete: Cascade)

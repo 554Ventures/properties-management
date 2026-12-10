@@ -5,7 +5,7 @@
 import type { HomeSpace, HomeSpaceStatus } from '@hearth/shared';
 import { Prisma } from '@prisma/client';
 import { iso } from '../lib/dates';
-import { BadRequestError } from '../lib/errors';
+import { BadRequestError, HttpError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { writeAudit, type AuditActor } from './audit.service';
 import {
@@ -55,6 +55,9 @@ export async function createHomeSpace(
   const parent = await prisma.account.findUniqueOrThrow({ where: { id: accountId } });
   if (parent.type !== 'rental') {
     throw new BadRequestError('A Home space can only be added to a rental account.');
+  }
+  if (!parent.homeEnabled) {
+    throw new HttpError(403, 'home_disabled', HOME_DISABLED_MESSAGE);
   }
 
   const existing = await getHomeSpace(accountId);
@@ -133,4 +136,30 @@ export async function mirrorSettingsToHomeSpace(accountId: string): Promise<void
       taxYearStartMonth: parent.taxYearStartMonth,
     },
   });
+}
+
+/** Whether a rental account has the Home side turned on (Account.homeEnabled,
+ *  opt-in). Off keeps the home space and its data; every Home surface is
+ *  hidden and refused until it's turned back on. */
+export async function isHomeEnabled(rentalAccountId: string): Promise<boolean> {
+  const row = await prisma.account.findUnique({
+    where: { id: rentalAccountId },
+    select: { homeEnabled: true },
+  });
+  return row?.homeEnabled ?? false;
+}
+
+export const HOME_DISABLED_MESSAGE = 'The Home side is turned off for this account.';
+
+/** Throws 403 home_disabled unless the home space's rental parent has Home on.
+ *  Called on every Home-mode request (plugins/auth.ts) — never cached, so
+ *  turning Home off takes effect on the next request. */
+export async function assertHomeSpaceEnabled(homeAccountId: string): Promise<void> {
+  const home = await prisma.account.findUnique({
+    where: { id: homeAccountId },
+    select: { parentAccount: { select: { homeEnabled: true } } },
+  });
+  if (!home?.parentAccount?.homeEnabled) {
+    throw new HttpError(403, 'home_disabled', HOME_DISABLED_MESSAGE);
+  }
 }
