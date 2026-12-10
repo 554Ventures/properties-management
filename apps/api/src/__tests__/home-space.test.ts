@@ -44,6 +44,17 @@ function auth(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
+/** Home is opt-in (Account.homeEnabled): the owner turns it on first. */
+async function enableHome(token: string): Promise<void> {
+  const res = await app.inject({
+    method: 'PATCH',
+    url: '/api/v1/settings/account',
+    headers: auth(token),
+    payload: { homeEnabled: true },
+  });
+  expect(res.statusCode).toBe(200);
+}
+
 /** Routes that only exist for rental accounts — a home-mode caller gets 404. */
 const RENTAL_ONLY: Array<[string, string]> = [
   ['GET', '/api/v1/tenants'],
@@ -244,6 +255,8 @@ describe('supabase mode', () => {
     expect(before.statusCode).toBe(404);
     expect(before.json().error.code).toBe('home_space_not_found');
 
+    await enableHome(ownerToken);
+
     const created = await app.inject({
       method: 'POST',
       url: '/api/v1/home/space',
@@ -281,6 +294,8 @@ describe('supabase mode', () => {
 
   it('403s a team member in home mode and on the home-space write', async () => {
     const ownerToken = await provision('home-owner-2', 'owner2@hometest.example');
+    await enableHome(ownerToken);
+
     const created = await app.inject({
       method: 'POST',
       url: '/api/v1/home/space',
@@ -326,6 +341,8 @@ describe('supabase mode', () => {
 
   it('hard-deleting the rental account deletes the home space and logs both ids', async () => {
     const ownerToken = await provision('home-owner-3', 'owner3@hometest.example');
+    await enableHome(ownerToken);
+
     const created = await app.inject({
       method: 'POST',
       url: '/api/v1/home/space',

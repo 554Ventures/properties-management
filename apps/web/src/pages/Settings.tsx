@@ -51,7 +51,9 @@ import { useToast } from '../components/ui/Toast';
 import { IconAlertCircle, IconAlertTriangle } from '../components/ui/icons';
 import { formatDateTime } from '../lib/format';
 import { supabase } from '../lib/supabase';
+import { useHomeEnabled } from '../lib/useHomeEnabled';
 import { usePageTitle } from '../lib/usePageTitle';
+import { usePermissions } from '../lib/usePermissions';
 import { useStripeFcConnect } from '../lib/useStripeFcConnect';
 import {
   authenticateBiometric,
@@ -118,6 +120,8 @@ export function Settings() {
         </div>
 
         <div className="flex flex-col gap-6">
+          {mode === 'rental' && settings.data && <HomeTabSection account={settings.data} />}
+
           {mode === 'rental' && (
             <section id="integrations" aria-label="Integrations">
               <Card>
@@ -142,7 +146,8 @@ export function Settings() {
                       })}
                     </ul>
                     {integrations.data.filter(
-                      (i) => (i.type === 'plaid' || i.type === 'stripe_fc') && i.status === 'connected',
+                      (i) =>
+                        (i.type === 'plaid' || i.type === 'stripe_fc') && i.status === 'connected',
                     ).length > 1 && (
                       <p className="mt-3 text-xs text-warning">
                         Both bank feeds are connected. If they cover the same bank account, the same
@@ -362,7 +367,12 @@ function MobileAppSection() {
                   : 'Push notifications are off on this device.'}
             </p>
             {!devices.isPending && deviceCount === 0 && (
-              <Button variant="secondary" size="sm" busy={reenabling} onClick={() => void reenable()}>
+              <Button
+                variant="secondary"
+                size="sm"
+                busy={reenabling}
+                onClick={() => void reenable()}
+              >
                 Enable notifications
               </Button>
             )}
@@ -390,8 +400,58 @@ function HomeSideNote() {
       <Card>
         <h2 className="mb-2 text-sm font-semibold text-ink">Account</h2>
         <p className="text-sm text-ink-muted">
-          Your account details, team and bank connections are managed on the Rental side.
-          Switch to Rental to change them — Home uses the same settings.
+          Your account details, team and bank connections are managed on the Rental side. Switch to
+          Rental to change them — Home uses the same settings.
+        </p>
+      </Card>
+    </section>
+  );
+}
+
+/** Opt-in switch for the Rental | Home tab. Owner-only, like the rest of
+ *  PATCH /settings/account: turning it off hides the tab but keeps every bit of
+ *  Home data (and the API refuses Home-mode requests while it's off). */
+function HomeTabSection({ account }: { account: AccountSettings }) {
+  const { isOwner } = usePermissions();
+  const update = useUpdateSettings();
+  const { toast } = useToast();
+
+  if (!isOwner) return null;
+
+  return (
+    <section aria-label="Home tab">
+      <Card>
+        <h2 className="mb-1 text-sm font-semibold text-ink">Home tab</h2>
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={account.homeEnabled}
+            disabled={update.isPending}
+            aria-describedby="home-tab-hint"
+            onChange={(e) =>
+              update.mutate(
+                { homeEnabled: e.target.checked },
+                {
+                  onSuccess: (a) =>
+                    toast(
+                      a.homeEnabled ? 'Home tab turned on.' : 'Home tab turned off.',
+                      'positive',
+                    ),
+                  onError: (err) =>
+                    toast(
+                      err instanceof Error ? err.message : 'Could not save. Try again.',
+                      'danger',
+                    ),
+                },
+              )
+            }
+          />
+          Show the Home tab
+        </label>
+        <p id="home-tab-hint" className="mt-1 text-xs text-ink-muted">
+          Adds a Rental | Home switch for the house you live in — its own bills, budget and bank
+          transactions, kept apart from your rental books. Turning it off hides Home but keeps its
+          data.
         </p>
       </Card>
     </section>
@@ -411,6 +471,7 @@ function BankAccountsSection() {
   const me = useCurrentUser();
   const isOwner = me.data?.role === 'owner';
   const accounts = useBankAccounts(isOwner);
+  const homeEnabled = useHomeEnabled();
 
   if (!isOwner || accounts.isPending) return null;
   if (accounts.isError) {
@@ -429,7 +490,9 @@ function BankAccountsSection() {
         <p className="mb-3 text-xs text-ink-muted">
           {accounts.data.homeSpaceExists
             ? 'Choose where each account’s new transactions go. Past transactions stay where they are — move one from the review queue if it landed on the wrong side.'
-            : 'Switch to Home once to set it up, then you can send an account’s transactions there.'}
+            : homeEnabled
+              ? 'Switch to Home once to set it up, then you can send an account’s transactions there.'
+              : 'Turn on the Home tab to send an account’s transactions there.'}
         </p>
         <ul className="divide-y divide-border">
           {accounts.data.bankAccounts.map((account) => (
@@ -455,7 +518,8 @@ function BankAccountRow({ account, disabled }: { account: BankAccount; disabled:
     setSide.mutate(
       { id: account.id, side },
       {
-        onSuccess: () => toast(`${label}: new transactions go to ${BANK_SIDE_LABELS[side]}.`, 'positive'),
+        onSuccess: () =>
+          toast(`${label}: new transactions go to ${BANK_SIDE_LABELS[side]}.`, 'positive'),
         onError: () => toast(`Could not update ${label}. Try again.`, 'danger'),
       },
     );
@@ -611,14 +675,14 @@ function OwnerTeamView({
       {seatsFull ? (
         <div className="rounded-md bg-neutral-soft p-3">
           <p className="text-sm font-medium text-ink">You&rsquo;ve used all your seats.</p>
-          <p className="mt-0.5 text-sm text-ink-muted">
-            Upgrade your plan to add more teammates.
-          </p>
+          <p className="mt-0.5 text-sm text-ink-muted">Upgrade your plan to add more teammates.</p>
           <Button
             variant="secondary"
             size="sm"
             className="mt-2"
-            onClick={() => toast('Seat upgrades are coming soon — contact us to add more.', 'neutral')}
+            onClick={() =>
+              toast('Seat upgrades are coming soon — contact us to add more.', 'neutral')
+            }
           >
             Upgrade for more seats
           </Button>
@@ -823,7 +887,10 @@ function OwnerConnectedClientsView() {
   if (loading) return <Skeleton className="h-24 w-full" />;
   if (loadError) {
     return (
-      <div role="alert" className="flex items-center gap-3 rounded-md bg-danger-soft px-4 py-3 text-sm text-danger">
+      <div
+        role="alert"
+        className="flex items-center gap-3 rounded-md bg-danger-soft px-4 py-3 text-sm text-danger"
+      >
         <IconAlertCircle />
         <span className="flex-1">{loadError}</span>
         <Button variant="secondary" size="sm" onClick={load}>
@@ -845,7 +912,10 @@ function OwnerConnectedClientsView() {
   return (
     <ul className="flex flex-col divide-y divide-border">
       {grants.map((grant) => (
-        <li key={grant.client.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+        <li
+          key={grant.client.id}
+          className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+        >
           <div>
             <p className="text-sm font-medium text-ink">{grant.client.name}</p>
             <p className="mt-0.5 text-xs text-ink-muted">
@@ -931,7 +1001,10 @@ function AccountForm({ account }: { account: AccountSettings }) {
       {
         onSuccess: () => toast('Settings saved.', 'positive'),
         onError: (err) =>
-          toast(err instanceof Error ? err.message : 'Could not save settings. Try again.', 'danger'),
+          toast(
+            err instanceof Error ? err.message : 'Could not save settings. Try again.',
+            'danger',
+          ),
       },
     );
   };
@@ -1029,7 +1102,11 @@ function AccountForm({ account }: { account: AccountSettings }) {
           />
         </FormField>
         <FormField label="Timezone" htmlFor="settings-timezone">
-          <Select value={timezone} onChange={(e) => setTimezone(e.target.value)} disabled={readOnly}>
+          <Select
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            disabled={readOnly}
+          >
             {timezones.map((tz) => (
               <option key={tz} value={tz}>
                 {tz.replace(/_/g, ' ')}

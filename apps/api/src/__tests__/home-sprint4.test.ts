@@ -104,7 +104,11 @@ describe('resolveImportTarget on a shared bank account', () => {
 
   beforeAll(async () => {
     const account = await prisma.account.create({
-      data: { name: 'Router Rental', email: 'router@homesprint4.example' },
+      data: {
+        name: 'Router Rental',
+        email: 'router@homesprint4.example',
+        homeEnabled: true,
+      },
     });
     routerId = account.id;
     const { homeSpace } = await createHomeSpace(routerId, null);
@@ -289,7 +293,11 @@ describe('the "Which side?" inbox', () => {
 
   beforeAll(async () => {
     const account = await prisma.account.create({
-      data: { name: 'Inbox Rental', email: 'inbox@homesprint4.example' },
+      data: {
+        name: 'Inbox Rental',
+        email: 'inbox@homesprint4.example',
+        homeEnabled: true,
+      },
     });
     inboxId = account.id;
     const { homeSpace } = await createHomeSpace(inboxId, null);

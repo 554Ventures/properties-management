@@ -13,6 +13,7 @@ import { prisma } from '../lib/prisma';
 import { parseBody } from '../plugins/zod-validation';
 import * as accountService from '../services/account.service';
 import * as authService from '../services/auth.service';
+import { writeAudit } from '../services/audit.service';
 import * as homeSpaceService from '../services/home-space.service';
 import * as integrationService from '../services/integration.service';
 import * as notificationService from '../services/notification.service';
@@ -30,7 +31,19 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [requireMode('rental'), requireOwner()] },
     async (req) => {
       const input = parseBody(UpdateAccountSettingsInputSchema, req.body);
+      const before = await prisma.account.findUniqueOrThrow({
+        where: { id: req.accountId },
+        select: { homeEnabled: true },
+      });
       const account = await prisma.account.update({ where: { id: req.accountId }, data: input });
+      if (input.homeEnabled !== undefined && input.homeEnabled !== before.homeEnabled) {
+        await writeAudit(req.accountId, {
+          action: input.homeEnabled ? 'account.home_enabled' : 'account.home_disabled',
+          entityType: 'account',
+          entityId: req.accountId,
+          actor: 'user',
+        });
+      }
       // Keep the home space's copy in step (PLAN-MYHOME sprint 1 decision).
       await homeSpaceService.mirrorSettingsToHomeSpace(req.accountId);
       return accountService.toApiAccount(account);

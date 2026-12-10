@@ -267,6 +267,14 @@ describe('POST /mcp: authorized', () => {
 
 describe('POST /mcp: mode argument (Rental | Home)', () => {
   beforeAll(async () => {
+    const enabled = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings/account',
+      headers: { authorization: `Bearer ${ownerAToken}` },
+      payload: { homeEnabled: true },
+    });
+    expect(enabled.statusCode).toBe(200);
+
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/home/space',

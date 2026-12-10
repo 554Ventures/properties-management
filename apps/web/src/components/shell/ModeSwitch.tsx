@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useBankInbox, useCreateHomeSpace } from '../../api/queries';
 import { cx } from '../../lib/cx';
+import { useHomeEnabled } from '../../lib/useHomeEnabled';
 import { usePermissions } from '../../lib/usePermissions';
 import { setAccountMode, useAccountMode } from '../../state/accountMode';
 import { useToast } from '../ui/Toast';
@@ -34,16 +35,18 @@ export function ModeSwitch({
   const navigate = useNavigate();
   const { toast } = useToast();
   const createHomeSpace = useCreateHomeSpace();
+  const homeEnabled = useHomeEnabled();
   // Owner-only: the shared bank inbox is the same list from either side, so
   // this counts what's waiting to be sorted. Called before the early return
   // below so hook order stays stable.
   // Wait for the role: usePermissions reads as owner until /settings/me lands.
-  const inbox = useBankInbox(isOwner && !permissionsLoading);
+  const inbox = useBankInbox(isOwner && !permissionsLoading && homeEnabled);
   const [busy, setBusy] = useState(false);
 
-  // Members can't reach the Home side; on it already (e.g. a stale stored
-  // mode), still render so they can get back.
-  if (!isOwner && mode === 'rental') return null;
+  // Members can't reach the Home side, and the Home tab is an opt-in setting
+  // (AccountSettings.homeEnabled) that hides the switch while it's off; on it
+  // already (e.g. a stale stored mode), still render so they can get back.
+  if ((!isOwner || !homeEnabled) && mode === 'rental') return null;
 
   async function switchTo(next: AccountMode) {
     if (next === mode || busy) return;

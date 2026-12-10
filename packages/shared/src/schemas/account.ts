@@ -18,6 +18,9 @@ export const AccountSchema = z.object({
   // Data erasure (docs/SECURITY_PRIVACY_AUDIT.md §B2): set while the account
   // is in its post-request grace window, awaiting hard deletion.
   deletionRequestedAt: z.string().datetime().nullable(),
+  // Whether the Home side (Rental | Home switch) is turned on. Opt-in; off
+  // keeps the home space's data but hides and refuses every Home surface.
+  homeEnabled: z.boolean(),
 });
 
 // GET /settings/account — the account is the settings object in v1.
@@ -33,6 +36,7 @@ export const UpdateAccountSettingsInputSchema = z.object({
   graceDays: z.number().int().min(0).optional(),
   graceDaysBasis: GraceDaysBasisSchema.optional(),
   defaultLateFeeCents: z.number().int().nonnegative().optional(),
+  homeEnabled: z.boolean().optional(),
 });
 
 // POST /settings/account/deletion — request account deletion; the account

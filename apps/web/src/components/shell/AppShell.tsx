@@ -6,17 +6,44 @@
 // toggled via layout state / `?chat=open` (ChatProvider). At xl the open
 // drawer is a docked sibling — the content column shifts left instead of
 // being covered.
-import { useState } from 'react';
-import { Outlet, useLocation } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router';
+import { useSettings } from '../../api/queries';
 import { cx } from '../../lib/cx';
-import { useAccountMode } from '../../state/accountMode';
+import { isHomeDisabledError } from '../../lib/useHomeEnabled';
+import { setAccountMode, useAccountMode } from '../../state/accountMode';
 import { ChatProvider, useChat } from '../../state/chat';
 import { ChatDrawer } from '../chat/ChatDrawer';
 import { ChatLauncher } from '../chat/ChatLauncher';
 import { FeedbackModal } from '../forms/FeedbackModal';
-import { ToastViewport } from '../ui/Toast';
+import { ToastViewport, useToast } from '../ui/Toast';
 import { BottomTabBar } from './BottomTabBar';
 import { SideNav } from './SideNav';
+
+/** Home is an opt-in setting (AccountSettings.homeEnabled), and the API refuses
+ *  every Home-mode request while it's off — so a stored mode of 'home' with a
+ *  403 home_disabled has to fall back. Covers a stale stored mode, the
+ *  myhome. host, and Home turned off from another device. */
+export function HomeDisabledGuard() {
+  const mode = useAccountMode();
+  const settings = useSettings();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  useEffect(() => {
+    if (mode === 'home' && isHomeDisabledError(settings.error)) {
+      void qc.cancelQueries();
+      qc.clear();
+      setAccountMode('rental');
+      navigate('/', { replace: true });
+      toast('The Home tab is turned off. Turn it on in Settings to use it.', 'danger');
+    }
+  }, [mode, settings.error]);
+
+  return null;
+}
 
 function ShellLayout() {
   const location = useLocation();
@@ -46,6 +73,7 @@ function ShellLayout() {
       <ChatLauncher />
       <ChatDrawer />
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      <HomeDisabledGuard />
       <ToastViewport />
     </div>
   );

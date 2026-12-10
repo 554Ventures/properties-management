@@ -41,13 +41,13 @@ export async function rentalAccountIdOf(accountId: string): Promise<string> {
   return account?.parentAccountId ?? accountId;
 }
 
-/** A rental account's home space id, or null when it has none. */
+/** A rental account's home space id, or null when it has none or Home is turned off. */
 export async function homeSpaceIdOf(rentalAccountId: string): Promise<string | null> {
   const space = await prisma.account.findUnique({
     where: { parentAccountId: rentalAccountId },
-    select: { id: true },
+    select: { id: true, parentAccount: { select: { homeEnabled: true } } },
   });
-  return space?.id ?? null;
+  return space?.parentAccount?.homeEnabled ? space.id : null;
 }
 
 /**
