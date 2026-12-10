@@ -74,15 +74,18 @@ export class HearthApi extends Container<Env> {
   });
 }
 
-// The single API container instance, pinned next to the database. A Durable
-// Object (and the container behind it) is placed where it is first created and
-// stays there: the original instance, named 'api', landed in Singapore (SIN)
-// while Supabase Postgres is in us-east-1, so every Prisma query crossed the
-// Pacific (~3s median response time, 2026-12-10). `locationHint` only applies
-// when an instance is first created, so a new name was needed to take effect.
-// Renaming the instance again creates a fresh one. Keep the hint pointed at
-// the database's region.
-const API_CONTAINER_NAME = 'api-enam';
+// The single API container instance, kept next to the database (Supabase
+// Postgres, us-east-1). Two settings decide where it runs, and both apply only
+// when an instance is first created:
+//   • `constraints.regions` in wrangler.jsonc chooses where the container runs;
+//   • `locationHint` below places only the Durable Object in front of it.
+// A running instance keeps its placement through config changes and rollouts.
+// The original 'api' instance and its 'api-enam' successor both stayed in
+// Singapore (SIN), even after the ENAM constraint had rolled out, and every
+// Prisma query crossed the Pacific (~3s median response time, 2026-12-10).
+// Renaming starts a fresh instance under the current placement settings. Do
+// that whenever placement changes, then check `$cf.colo` in the container logs.
+const API_CONTAINER_NAME = 'api-use1';
 const API_CONTAINER_LOCATION: DurableObjectLocationHint = 'enam';
 
 function apiContainer(env: Env): DurableObjectStub<HearthApi> {
